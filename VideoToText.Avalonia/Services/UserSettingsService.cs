@@ -21,8 +21,8 @@ public sealed class UserSettings
     public bool ExportVtt { get; set; }
     public bool ExportJson { get; set; }
     public string SelectedAudioInputDeviceName { get; set; } = string.Empty;
-    public double WindowWidth { get; set; } = 1060;
-    public double WindowHeight { get; set; } = 760;
+    public double WindowWidth { get; set; } = 1120;
+    public double WindowHeight { get; set; } = 780;
 }
 
 public static class UserSettingsService

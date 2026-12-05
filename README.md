@@ -1,7 +1,7 @@
 # VideoTexter (비디오 텍스터)
 
-> **버전**: `v1.2.0` · **플랫폼**: macOS (Apple Silicon `osx-arm64`) · Windows (`win-x64`)  
-> OpenAI Whisper (`Whisper.net 1.9.1` / `whisper.cpp 1.8.5`)와 FFmpeg를 내장한 **완전 로컬(오프라인) 영상·음성 텍스트 변환 데스크톱 앱**입니다.
+> **버전**: `v1.3.0` · **플랫폼**: macOS (Apple Silicon `osx-arm64`) · Windows (`win-x64`)
+> OpenAI Whisper (`Whisper.net 1.9.1` / `whisper.cpp 1.8.5`)와 FFmpeg를 내장한 **코지 파스텔 픽셀아트 UI 기반 완전 로컬(오프라인) 영상·음성 텍스트 변환 데스크톱 앱**입니다.
 
 ![VideoTexter 메인 화면](Doc/images/main-screen.png)
 
@@ -24,7 +24,8 @@
 - **출력 포맷 & 파일 충돌 정책**
   - `.srt` (24시간 이상 타임스탬프 지원), `.txt`, `.vtt` (WebVTT), `.json` 선택 출력
   - 기존 파일 충돌 정책: `기존 파일 보존(실패)`, `자동 번호 붙이기(_1)`, `덮어쓰기`
-- **대기열 제어 & 실시간 미리보기 UI**
+- **코지 파스텔 픽셀아트 UI & 대기열 제어**
+  - 한글 픽셀 폰트(`Galmuri11`) 내장, 눈이 편안한 파스텔 다크 팔레트(0px 각진 픽셀 테두리·아케이드 버튼·CRT 웨이브 아이콘)
   - 좌(대기열) / 우(전사 결과 미리보기 · 검색 · TXT/SRT 복사 · 시스템 로그) 분할 레이아웃
   - 실행 중 작업 즉시 취소, 실패/취소 작업 재시도, 대기열 순서 이동(`↑`/`↓`), 완료 파일 열기(Finder / Explorer)
   - 사용자 설정 및 창 크기 자동 저장(`LocalApplicationData/VideoTexter/settings.json`)

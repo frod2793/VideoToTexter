@@ -108,12 +108,12 @@ namespace VideoToText.Avalonia.ViewModels
 
         public string StatusBadgeColor => Status switch
         {
-            JobStatus.Running => "#00BFA5",
-            JobStatus.Completed => "#2E7D32",
-            JobStatus.Failed => "#C62828",
-            JobStatus.Cancelled => "#6D4C41",
-            JobStatus.Scheduled => "#1565C0",
-            _ => "#424242"
+            JobStatus.Running => "#2A9D8F",
+            JobStatus.Completed => "#3DA35D",
+            JobStatus.Failed => "#D95B72",
+            JobStatus.Cancelled => "#C98A4B",
+            JobStatus.Scheduled => "#5B8DEF",
+            _ => "#585D7A"
         };
 
         public JobViewModel(TranscriptionJobDTO dto)

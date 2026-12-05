@@ -91,8 +91,8 @@ public partial class MainWindowViewModel : ViewModelBase
     private DateTime? m_queueStartTime;
     private CancellationTokenSource? m_downloadCts;
     private readonly bool m_isInitialized;
-    private double m_windowWidth = 1060;
-    private double m_windowHeight = 760;
+    private double m_windowWidth = 1120;
+    private double m_windowHeight = 780;
 
     [ObservableProperty]
     private string m_videoPath = string.Empty;
@@ -281,8 +281,8 @@ public partial class MainWindowViewModel : ViewModelBase
         ExportTxt = settings.ExportTxt;
         ExportVtt = settings.ExportVtt;
         ExportJson = settings.ExportJson;
-        m_windowWidth = settings.WindowWidth >= 920 ? settings.WindowWidth : 1060;
-        m_windowHeight = settings.WindowHeight >= 680 ? settings.WindowHeight : 760;
+        m_windowWidth = settings.WindowWidth >= 980 ? settings.WindowWidth : 1120;
+        m_windowHeight = settings.WindowHeight >= 700 ? settings.WindowHeight : 780;
     }
 
     private void SaveCurrentSettings()

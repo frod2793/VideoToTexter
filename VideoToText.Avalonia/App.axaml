@@ -3,18 +3,182 @@
              x:Class="VideoToText.Avalonia.App"
              xmlns:local="using:VideoToText.Avalonia"
              RequestedThemeVariant="Dark">
-             <!-- "Default" ThemeVariant follows system theme variant. "Dark" or "Light" are other available options. -->
 
     <Application.DataTemplates>
         <local:ViewLocator/>
     </Application.DataTemplates>
-  
-    <Application.Styles>
-        <FluentTheme />
-    </Application.Styles>
 
     <Application.Resources>
-        <Color x:Key="SystemAccent">#00FFD2</Color>
+        <FontFamily x:Key="PixelFont">avares://VideoToText.Avalonia/Assets/Fonts#Galmuri11</FontFamily>
+
+        <Color x:Key="SystemAccent">#89B4FA</Color>
         <SolidColorBrush x:Key="SystemAccentBrush" Color="{StaticResource SystemAccent}"/>
+
+        <SolidColorBrush x:Key="PixelBgCanvas" Color="#1E1E2E"/>
+        <SolidColorBrush x:Key="PixelBgCard" Color="#282A3E"/>
+        <SolidColorBrush x:Key="PixelBgWell" Color="#181926"/>
+        <SolidColorBrush x:Key="PixelBgElevated" Color="#343752"/>
+        <SolidColorBrush x:Key="PixelBorder" Color="#4B5073"/>
+        <SolidColorBrush x:Key="PixelBorderLight" Color="#6E74A1"/>
+        <SolidColorBrush x:Key="PixelMint" Color="#94E2D5"/>
+        <SolidColorBrush x:Key="PixelPink" Color="#F5C2E7"/>
+        <SolidColorBrush x:Key="PixelPeach" Color="#FAB387"/>
+        <SolidColorBrush x:Key="PixelRed" Color="#E05A78"/>
+        <SolidColorBrush x:Key="PixelGold" Color="#F9E2AF"/>
+        <SolidColorBrush x:Key="PixelGreen" Color="#A6E3A1"/>
+        <SolidColorBrush x:Key="PixelBlue" Color="#74C7EC"/>
+        <SolidColorBrush x:Key="PixelTextPrimary" Color="#EAEFF9"/>
+        <SolidColorBrush x:Key="PixelTextMuted" Color="#A6ADC8"/>
     </Application.Resources>
+
+    <Application.Styles>
+        <FluentTheme />
+
+        <!-- 글로벌 픽셀 폰트 및 기본 스타일 -->
+        <Style Selector="Window">
+            <Setter Property="FontFamily" Value="{StaticResource PixelFont}"/>
+            <Setter Property="Foreground" Value="{StaticResource PixelTextPrimary}"/>
+            <Setter Property="Background" Value="{StaticResource PixelBgCanvas}"/>
+        </Style>
+
+        <!-- 픽셀 카드 & 웰(Well) -->
+        <Style Selector="Border.pixel-card">
+            <Setter Property="Background" Value="{StaticResource PixelBgCard}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource PixelBorder}"/>
+            <Setter Property="BorderThickness" Value="2"/>
+            <Setter Property="CornerRadius" Value="0"/>
+            <Setter Property="BoxShadow" Value="4 4 0 0 #11121D"/>
+        </Style>
+
+        <Style Selector="Border.pixel-well">
+            <Setter Property="Background" Value="{StaticResource PixelBgWell}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource PixelBorder}"/>
+            <Setter Property="BorderThickness" Value="2"/>
+            <Setter Property="CornerRadius" Value="0"/>
+        </Style>
+
+        <Style Selector="Border.pixel-badge">
+            <Setter Property="Background" Value="{StaticResource PixelBgElevated}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource PixelBorderLight}"/>
+            <Setter Property="BorderThickness" Value="2"/>
+            <Setter Property="CornerRadius" Value="0"/>
+        </Style>
+
+        <!-- 픽셀 버튼 -->
+        <Style Selector="Button.pixel-btn">
+            <Setter Property="CornerRadius" Value="0"/>
+            <Setter Property="BorderThickness" Value="2"/>
+            <Setter Property="BorderBrush" Value="{StaticResource PixelBorderLight}"/>
+            <Setter Property="Background" Value="{StaticResource PixelBgElevated}"/>
+            <Setter Property="Foreground" Value="{StaticResource PixelTextPrimary}"/>
+            <Setter Property="FontFamily" Value="{StaticResource PixelFont}"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="Button.pixel-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="BorderBrush" Value="{StaticResource SystemAccentBrush}"/>
+            <Setter Property="Background" Value="#404466"/>
+        </Style>
+        <Style Selector="Button.pixel-btn:pressed">
+            <Setter Property="RenderTransform" Value="translate(2px, 2px)"/>
+        </Style>
+        <Style Selector="Button.pixel-btn:disabled">
+            <Setter Property="Opacity" Value="0.45"/>
+        </Style>
+
+        <Style Selector="Button.pixel-primary">
+            <Setter Property="Background" Value="{StaticResource SystemAccentBrush}"/>
+            <Setter Property="Foreground" Value="#141624"/>
+            <Setter Property="BorderBrush" Value="#CBE0FF"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+        </Style>
+        <Style Selector="Button.pixel-primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#A7C7FF"/>
+            <Setter Property="Foreground" Value="#141624"/>
+            <Setter Property="BorderBrush" Value="#FFFFFF"/>
+        </Style>
+
+        <Style Selector="Button.pixel-danger">
+            <Setter Property="Background" Value="{StaticResource PixelRed}"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#F7A8BA"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+        </Style>
+        <Style Selector="Button.pixel-danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#EE708C"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#FFFFFF"/>
+        </Style>
+
+        <Style Selector="Button.pixel-success">
+            <Setter Property="Background" Value="#6EC987"/>
+            <Setter Property="Foreground" Value="#141624"/>
+            <Setter Property="BorderBrush" Value="#B9F0C7"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+        </Style>
+        <Style Selector="Button.pixel-success:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#88DB9E"/>
+            <Setter Property="Foreground" Value="#141624"/>
+        </Style>
+
+        <Style Selector="Button.pixel-info">
+            <Setter Property="Background" Value="#6BA3F5"/>
+            <Setter Property="Foreground" Value="#141624"/>
+            <Setter Property="BorderBrush" Value="#BBD7FF"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+        </Style>
+        <Style Selector="Button.pixel-info:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#89B8FA"/>
+            <Setter Property="Foreground" Value="#141624"/>
+        </Style>
+
+        <!-- 입력/선택 컨트롤 (0px 각진 픽셀 스타일) -->
+        <Style Selector="TextBox.pixel-input">
+            <Setter Property="CornerRadius" Value="0"/>
+            <Setter Property="BorderThickness" Value="2"/>
+            <Setter Property="BorderBrush" Value="{StaticResource PixelBorder}"/>
+            <Setter Property="Background" Value="{StaticResource PixelBgWell}"/>
+            <Setter Property="Foreground" Value="{StaticResource PixelTextPrimary}"/>
+            <Setter Property="FontFamily" Value="{StaticResource PixelFont}"/>
+        </Style>
+        <Style Selector="TextBox.pixel-input:focus /template/ Border#PART_BorderElement">
+            <Setter Property="BorderBrush" Value="{StaticResource SystemAccentBrush}"/>
+            <Setter Property="BorderThickness" Value="2"/>
+        </Style>
+
+        <Style Selector="ComboBox.pixel-combo">
+            <Setter Property="CornerRadius" Value="0"/>
+            <Setter Property="BorderThickness" Value="2"/>
+            <Setter Property="BorderBrush" Value="{StaticResource PixelBorder}"/>
+            <Setter Property="Background" Value="{StaticResource PixelBgWell}"/>
+            <Setter Property="Foreground" Value="{StaticResource PixelTextPrimary}"/>
+            <Setter Property="FontFamily" Value="{StaticResource PixelFont}"/>
+        </Style>
+        <Style Selector="ComboBox.pixel-combo:pointerover /template/ Border#Background">
+            <Setter Property="BorderBrush" Value="{StaticResource SystemAccentBrush}"/>
+        </Style>
+
+        <Style Selector="CheckBox.pixel-check">
+            <Setter Property="FontFamily" Value="{StaticResource PixelFont}"/>
+            <Setter Property="Foreground" Value="{StaticResource PixelTextPrimary}"/>
+        </Style>
+        <Style Selector="CheckBox.pixel-check /template/ Border#NormalRectangle">
+            <Setter Property="CornerRadius" Value="0"/>
+            <Setter Property="BorderThickness" Value="2"/>
+            <Setter Property="BorderBrush" Value="{StaticResource PixelBorderLight}"/>
+            <Setter Property="Background" Value="{StaticResource PixelBgWell}"/>
+        </Style>
+        <Style Selector="CheckBox.pixel-check:checked /template/ Border#NormalRectangle">
+            <Setter Property="Background" Value="{StaticResource SystemAccentBrush}"/>
+            <Setter Property="BorderBrush" Value="#CBE0FF"/>
+        </Style>
+
+        <!-- 프로그레스 바 -->
+        <Style Selector="ProgressBar.pixel-bar">
+            <Setter Property="CornerRadius" Value="0"/>
+            <Setter Property="Background" Value="{StaticResource PixelBgWell}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource PixelBorder}"/>
+            <Setter Property="BorderThickness" Value="2"/>
+        </Style>
+    </Application.Styles>
 </Application>
