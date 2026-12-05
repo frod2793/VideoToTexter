@@ -2,8 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -487,6 +492,199 @@ internal static class ImprovementChecks
                 useVad: true,
                 vadModelPath: "/tmp/ggml-silero-v6.2.0.bin");
             Assert(svc.UseVad && svc.VadModelPath == "/tmp/ggml-silero-v6.2.0.bin", "WhisperTranscriptionService VAD 옵션 불일치");
+            return Task.CompletedTask;
+        }
+        finally
+        {
+            CleanupDir(tempDir);
+        }
+    }
+
+    internal static Task CheckUpdateVersionParsingAsync()
+    {
+        Assert(GitHubUpdateService.TryParseVersion("v1.3.0", out Version v130) && v130 == new Version(1, 3, 0, 0), "v1.3.0 파싱 실패");
+        Assert(GitHubUpdateService.TryParseVersion("1.4.2-beta+abc", out Version v142) && v142 == new Version(1, 4, 2, 0), "프리릴리즈 버전 파싱 실패");
+        Assert(GitHubUpdateService.IsNewerVersion("1.3.0", "v1.4.0"), "신규 버전 비교 실패");
+        Assert(!GitHubUpdateService.IsNewerVersion("1.3.0", "v1.3.0"), "동일 버전이 신규로 판정됨");
+        Assert(!GitHubUpdateService.IsNewerVersion("1.3.0", "v1.2.9"), "이전 버전이 신규로 판정됨");
+        return Task.CompletedTask;
+    }
+
+    internal static Task CheckReleaseJsonAndShaExtractionAsync()
+    {
+        const string sampleShaMac = "a80bae3bac4122bb2a6d29e35b077c247de95612f4ff75c3b9b1ffeef495bc95";
+        const string sampleShaWin = "92e0aafaf19a3e12b1300957ed917dde2176ac0f114c52303d8d1b8b80c002d9";
+        string sampleJson = $$"""
+        {
+          "tag_name": "v1.4.0",
+          "name": "VideoTexter v1.4.0",
+          "body": "- `VideoTexter_Standalone_win-x64.zip`: `{{sampleShaWin}}`",
+          "html_url": "https://github.com/frod2793/VideoToTexter/releases/tag/v1.4.0",
+          "prerelease": false,
+          "draft": false,
+          "assets": [
+            {
+              "name": "VideoTexter_Standalone_osx-arm64.zip",
+              "browser_download_url": "https://example.test/osx.zip",
+              "size": 1000,
+              "digest": "sha256:{{sampleShaMac}}"
+            },
+            {
+              "name": "VideoTexter_Standalone_win-x64.zip",
+              "browser_download_url": "https://example.test/win.zip",
+              "size": 2000,
+              "digest": null
+            }
+          ]
+        }
+        """;
+
+        GitHubReleaseInfo info = GitHubUpdateService.ParseReleaseJson(sampleJson);
+        Assert(info.TagName == "v1.4.0" && info.Assets.Count == 2, "Release JSON 파싱 실패");
+
+        GitHubReleaseAsset? macAsset = GitHubUpdateService.SelectAssetForPlatform(info.Assets, isMacOS: true, isWindows: false);
+        GitHubReleaseAsset? winAsset = GitHubUpdateService.SelectAssetForPlatform(info.Assets, isMacOS: false, isWindows: true);
+        Assert(macAsset?.Name == "VideoTexter_Standalone_osx-arm64.zip", "macOS 에셋 선택 실패");
+        Assert(winAsset?.Name == "VideoTexter_Standalone_win-x64.zip", "Windows 에셋 선택 실패");
+
+        string? macSha = GitHubUpdateService.ExtractExpectedSha256(macAsset, info.Body);
+        string? winSha = GitHubUpdateService.ExtractExpectedSha256(winAsset, info.Body);
+        Assert(macSha == sampleShaMac, $"macOS digest SHA 추출 실패: {macSha}");
+        Assert(winSha == sampleShaWin, $"Windows 본문 SHA 폴백 추출 실패: {winSha}");
+        return Task.CompletedTask;
+    }
+
+    internal static async Task CheckUpdateDownloadAndVerificationAsync()
+    {
+        string tempDir = CreateTempDir();
+        try
+        {
+            // 1. 유효한 macOS 업데이트 ZIP 생성
+            string validZip = Path.Combine(tempDir, "valid_osx.zip");
+            using (var archive = ZipFile.Open(validZip, ZipArchiveMode.Create))
+            {
+                var entry = archive.CreateEntry("VideoTexter.app/Contents/MacOS/VideoToText.Avalonia");
+                using var writer = new StreamWriter(entry.Open());
+                await writer.WriteAsync("fake-elf-macho");
+            }
+            byte[] validBytes = File.ReadAllBytes(validZip);
+            string validSha = Convert.ToHexString(SHA256.HashData(validBytes)).ToLowerInvariant();
+
+            // 2. 실행 파일이 누락된 손상/불완전 ZIP 생성
+            string badZip = Path.Combine(tempDir, "bad_structure.zip");
+            using (var archive = ZipFile.Open(badZip, ZipArchiveMode.Create))
+            {
+                var entry = archive.CreateEntry("readme.txt");
+                using var writer = new StreamWriter(entry.Open());
+                await writer.WriteAsync("no-executable");
+            }
+            byte[] badZipBytes = File.ReadAllBytes(badZip);
+            string badZipSha = Convert.ToHexString(SHA256.HashData(badZipBytes)).ToLowerInvariant();
+
+            var tcp = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+            tcp.Start();
+            int port = ((IPEndPoint)tcp.LocalEndpoint).Port;
+            tcp.Stop();
+
+            string prefix = $"http://127.0.0.1:{port}/";
+            using var listener = new HttpListener();
+            listener.Prefixes.Add(prefix);
+            listener.Start();
+
+            Task serverTask = Task.Run(async () =>
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    var ctx = await listener.GetContextAsync();
+                    byte[] payload = ctx.Request.RawUrl == "/badzip" ? badZipBytes : validBytes;
+                    ctx.Response.ContentLength64 = payload.Length;
+                    await ctx.Response.OutputStream.WriteAsync(payload, 0, payload.Length);
+                    ctx.Response.Close();
+                }
+            });
+
+            using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+
+            // 1) 정상 다운로드 + SHA-256 + 구조 검증 통과
+            string destOk = Path.Combine(tempDir, "downloaded_ok.zip");
+            await GitHubUpdateService.DownloadAndVerifyUpdateAsync(
+                httpClient, prefix + "ok", destOk, validSha, isMacOS: true, isWindows: false);
+            Assert(File.Exists(destOk) && !File.Exists(destOk + ".part"), "정상 업데이트 ZIP 저장/정리 실패");
+
+            // 2) SHA-256 불일치 시 실패 및 .part 정리
+            string destBadSha = Path.Combine(tempDir, "downloaded_badsha.zip");
+            bool shaFailed = false;
+            try
+            {
+                await GitHubUpdateService.DownloadAndVerifyUpdateAsync(
+                    httpClient, prefix + "badsha", destBadSha, new string('0', 64), isMacOS: true, isWindows: false);
+            }
+            catch (InvalidDataException)
+            {
+                shaFailed = true;
+            }
+            Assert(shaFailed && !File.Exists(destBadSha) && !File.Exists(destBadSha + ".part"), "SHA-256 불일치 정리 실패");
+
+            // 3) ZIP 내부 실행 파일 누락 시 실패 및 .part 정리
+            string destBadZip = Path.Combine(tempDir, "downloaded_badzip.zip");
+            bool structFailed = false;
+            try
+            {
+                await GitHubUpdateService.DownloadAndVerifyUpdateAsync(
+                    httpClient, prefix + "badzip", destBadZip, badZipSha, isMacOS: true, isWindows: false);
+            }
+            catch (InvalidDataException)
+            {
+                structFailed = true;
+            }
+            Assert(structFailed && !File.Exists(destBadZip) && !File.Exists(destBadZip + ".part"), "ZIP 구조 검증 실패 정리 실패");
+
+            await serverTask;
+            listener.Stop();
+        }
+        finally
+        {
+            CleanupDir(tempDir);
+        }
+    }
+
+    internal static Task CheckInstallTargetAndScriptsAsync()
+    {
+        string tempDir = CreateTempDir();
+        try
+        {
+            InstallTarget macBundle = GitHubUpdateService.TryResolveInstallTarget(
+                "/Applications/VideoTexter.app/Contents/MacOS/", isMacOS: true, isWindows: false);
+            Assert(macBundle.CanApplyInPlace && macBundle.IsMacOsAppBundle && macBundle.TargetPath == "/Applications/VideoTexter.app",
+                $"macOS 번들 경로 판별 실패: {macBundle}");
+
+            InstallTarget macDev = GitHubUpdateService.TryResolveInstallTarget(
+                "/Users/dev/VideoToText.Avalonia/bin/Debug/net8.0/", isMacOS: true, isWindows: false);
+            Assert(!macDev.CanApplyInPlace, "macOS 개발 경로가 자동 교체 대상으로 판별됨");
+
+            string winBundleDir = Path.Combine(tempDir, "WinApp");
+            Directory.CreateDirectory(winBundleDir);
+            File.WriteAllText(Path.Combine(winBundleDir, "VideoToText.Avalonia.exe"), "mz");
+            InstallTarget winBundle = GitHubUpdateService.TryResolveInstallTarget(winBundleDir, isMacOS: false, isWindows: true);
+            Assert(winBundle.CanApplyInPlace && !winBundle.IsMacOsAppBundle, "Windows 배포 경로 판별 실패");
+
+            string macScript = GitHubUpdateService.BuildMacOsUpdateScript(12345, "/tmp/up.zip", "/Applications/VideoTexter.app");
+            Assert(macScript.Contains("PARENT_PID=12345", StringComparison.Ordinal) &&
+                   macScript.Contains("xattr -dr com.apple.quarantine", StringComparison.Ordinal) &&
+                   macScript.Contains("open \"$TARGET_APP\"", StringComparison.Ordinal),
+                "macOS 업데이터 스크립트 필수 명령 누락");
+
+            string winScript = GitHubUpdateService.BuildWindowsUpdateScript(12345, @"C:\temp\up.zip", @"C:\Apps\VideoTexter");
+            Assert(winScript.Contains("PARENT_PID=12345", StringComparison.Ordinal) &&
+                   winScript.Contains("Expand-Archive", StringComparison.Ordinal) &&
+                   winScript.Contains("robocopy", StringComparison.Ordinal),
+                "Windows 업데이터 스크립트 필수 명령 누락");
+
+            string settingsPath = Path.Combine(tempDir, "settings.json");
+            UserSettingsService.Save(new UserSettings { AutoCheckUpdates = false }, settingsPath);
+            UserSettings loaded = UserSettingsService.Load(settingsPath);
+            Assert(!loaded.AutoCheckUpdates, "AutoCheckUpdates 설정 저장/로드 실패");
+
             return Task.CompletedTask;
         }
         finally

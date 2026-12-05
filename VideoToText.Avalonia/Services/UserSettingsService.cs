@@ -23,6 +23,7 @@ public sealed class UserSettings
     public string SelectedAudioInputDeviceName { get; set; } = string.Empty;
     public double WindowWidth { get; set; } = 1120;
     public double WindowHeight { get; set; } = 780;
+    public bool AutoCheckUpdates { get; set; } = true;
 }
 
 public static class UserSettingsService

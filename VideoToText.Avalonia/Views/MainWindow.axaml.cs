@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using System;
 using System.Collections.Specialized;
 using System.Linq;
@@ -22,6 +23,15 @@ public partial class MainWindow : Window
         AddHandler(DragDrop.DragLeaveEvent, OnDragLeave);
         AddHandler(DragDrop.DropEvent, OnDrop);
         DataContextChanged += OnDataContextChanged;
+        Opened += OnWindowOpened;
+    }
+
+    private void OnWindowOpened(object? sender, EventArgs e)
+    {
+        if (DataContext is MainWindowViewModel vm)
+        {
+            _ = vm.CheckForUpdatesSilentlyAsync();
+        }
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
@@ -29,6 +39,7 @@ public partial class MainWindow : Window
         if (m_subscribedViewModel != null)
         {
             m_subscribedViewModel.Logs.CollectionChanged -= OnLogsCollectionChanged;
+            m_subscribedViewModel.RequestAppShutdown = null;
             m_subscribedViewModel = null;
         }
 
@@ -37,6 +48,7 @@ public partial class MainWindow : Window
             Width = Math.Max(MinWidth, vm.WindowWidth);
             Height = Math.Max(MinHeight, vm.WindowHeight);
             vm.Logs.CollectionChanged += OnLogsCollectionChanged;
+            vm.RequestAppShutdown = () => Dispatcher.UIThread.Post(Close);
             m_subscribedViewModel = vm;
         }
     }

@@ -59,7 +59,7 @@
             <Rectangle Grid.Column="3" Fill="{StaticResource PixelPink}"/>
         </Grid>
 
-        <Grid RowDefinitions="Auto, Auto, Auto, *, Auto" Margin="24,40,24,20">
+        <Grid RowDefinitions="Auto, Auto, Auto, Auto, *, Auto" Margin="24,40,24,20">
             <!-- 0. 헤더 -->
             <Grid Grid.Row="0" ColumnDefinitions="Auto, *, Auto">
                 <!-- 16-bit 픽셀아트 CRT + 웨이브 아이콘 -->
@@ -93,8 +93,13 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Classes="pixel-btn toolbar"
+                            Content="업데이트 확인"
+                            Command="{Binding CheckForUpdatesCommand}"
+                            IsEnabled="{Binding !IsCheckingUpdate}"
+                            Padding="10,0" FontSize="11"/>
                     <Border Classes="pixel-badge" Padding="10,6">
-                        <TextBlock Text="v1.3.0" FontSize="11" Foreground="{StaticResource PixelGold}" FontWeight="Bold"/>
+                        <TextBlock Text="{Binding CurrentVersionText}" FontSize="11" Foreground="{StaticResource PixelGold}" FontWeight="Bold"/>
                     </Border>
                     <Border Classes="pixel-badge" Padding="10,6">
                         <TextBlock Text="{Binding Jobs.Count, StringFormat='대기열 {0}건'}" FontSize="11" Foreground="{StaticResource PixelMint}" FontWeight="Bold"/>
@@ -102,8 +107,49 @@
                 </StackPanel>
             </Grid>
 
+            <!-- 0.5 인앱 업데이트 배너 -->
+            <Border Grid.Row="1" Classes="pixel-card"
+                    BorderBrush="{StaticResource SystemAccentBrush}"
+                    Padding="12,10" Margin="0,10,0,0"
+                    IsVisible="{Binding IsUpdateBannerVisible}">
+                <StackPanel Spacing="6">
+                    <Grid ColumnDefinitions="Auto, *, Auto">
+                        <Border Grid.Column="0" Background="{StaticResource SystemAccentBrush}" CornerRadius="0" Padding="6,2" Margin="0,0,10,0" VerticalAlignment="Center">
+                            <TextBlock Text="NEW" FontSize="10" FontWeight="Bold" Foreground="#141624"/>
+                        </Border>
+                        <TextBlock Grid.Column="1" Text="{Binding UpdateBannerMessage}"
+                                   FontSize="11" Foreground="{StaticResource PixelTextPrimary}"
+                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" Margin="10,0,0,0" VerticalAlignment="Center">
+                            <Button Classes="pixel-btn pixel-primary toolbar"
+                                    Content="지금 업데이트"
+                                    Command="{Binding ApplyUpdateCommand}"
+                                    IsEnabled="{Binding CanApplyUpdate}"
+                                    Padding="12,0" FontSize="11"/>
+                            <Button Classes="pixel-btn pixel-danger toolbar"
+                                    Content="취소"
+                                    Command="{Binding CancelUpdateDownloadCommand}"
+                                    IsVisible="{Binding IsDownloadingUpdate}"
+                                    Padding="10,0" FontSize="11"/>
+                            <Button Classes="pixel-btn toolbar"
+                                    Content="릴리즈 페이지"
+                                    Command="{Binding OpenReleasePageCommand}"
+                                    Padding="10,0" FontSize="11"/>
+                            <Button Classes="pixel-btn toolbar"
+                                    Content="✕"
+                                    Command="{Binding DismissUpdateBannerCommand}"
+                                    Padding="8,0" FontSize="11"/>
+                        </StackPanel>
+                    </Grid>
+                    <ProgressBar Classes="pixel-bar" Height="6" Minimum="0" Maximum="100"
+                                 Value="{Binding UpdateDownloadProgress}"
+                                 IsVisible="{Binding IsDownloadingUpdate}"
+                                 Foreground="{StaticResource PixelMint}"/>
+                </StackPanel>
+            </Border>
+
             <!-- 1. 미디어 추가 & 마이크 녹음 바 -->
-            <Border Grid.Row="1" Classes="pixel-card" Padding="12" Margin="0,12,0,0">
+            <Border Grid.Row="2" Classes="pixel-card" Padding="12" Margin="0,12,0,0">
                 <StackPanel Spacing="8">
                     <Grid ColumnDefinitions="Auto, *, Auto">
                         <Button Classes="pixel-btn pixel-primary toolbar"
@@ -147,7 +193,7 @@
             </Border>
 
             <!-- 2. 출력·모델·인식 옵션 카드 -->
-            <Border Grid.Row="2" Classes="pixel-card" Padding="12" Margin="0,10,0,0">
+            <Border Grid.Row="3" Classes="pixel-card" Padding="12" Margin="0,10,0,0">
                 <StackPanel Spacing="8">
                     <!-- 출력 경로 & 모델 -->
                     <Grid ColumnDefinitions="*, Auto, 280, Auto, Auto, Auto, Auto">
@@ -270,7 +316,7 @@
             </Border>
 
             <!-- 3. 메인 작업 영역: 좌(대기열) + 우(미리보기/로그) -->
-            <Grid Grid.Row="3" Margin="0,10,0,0">
+            <Grid Grid.Row="4" Margin="0,10,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="1.15*" MinWidth="400"/>
                     <ColumnDefinition Width="8"/>
@@ -422,7 +468,7 @@
             </Grid>
 
             <!-- 4. 하단 상태바 & 실행 제어 -->
-            <Border Grid.Row="4" Classes="pixel-card" Padding="12" Margin="0,10,0,0">
+            <Border Grid.Row="5" Classes="pixel-card" Padding="12" Margin="0,10,0,0">
                 <Grid ColumnDefinitions="*, Auto">
                     <StackPanel VerticalAlignment="Center" Spacing="3">
                         <TextBlock Text="{Binding Status}" FontSize="12" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>

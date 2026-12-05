@@ -1,6 +1,6 @@
 # VideoTexter (비디오 텍스터)
 
-> **버전**: `v1.3.0` · **플랫폼**: macOS (Apple Silicon `osx-arm64`) · Windows (`win-x64`)
+> **버전**: `v1.4.0` · **플랫폼**: macOS (Apple Silicon `osx-arm64`) · Windows (`win-x64`)
 > OpenAI Whisper (`Whisper.net 1.9.1` / `whisper.cpp 1.8.5`)와 FFmpeg를 내장한 **코지 파스텔 픽셀아트 UI 기반 완전 로컬(오프라인) 영상·음성 텍스트 변환 데스크톱 앱**입니다.
 
 ![VideoTexter 메인 화면](Doc/images/main-screen.png)
@@ -29,6 +29,9 @@
   - 좌(대기열) / 우(전사 결과 미리보기 · 검색 · TXT/SRT 복사 · 시스템 로그) 분할 레이아웃
   - 실행 중 작업 즉시 취소, 실패/취소 작업 재시도, 대기열 순서 이동(`↑`/`↓`), 완료 파일 열기(Finder / Explorer)
   - 사용자 설정 및 창 크기 자동 저장(`LocalApplicationData/VideoTexter/settings.json`)
+- **GitHub Releases 인앱 자동 업데이트**
+  - 앱 실행 시 최신 릴리즈 자동 확인 및 상단 `[업데이트 확인]` 버튼 제공
+  - 플랫폼별(`osx-arm64` / `win-x64`) ZIP 다운로드 + SHA-256 무결성·ZIP 구조 검증 후 자동 교체 및 재시작
 
 ---
 
@@ -113,7 +116,7 @@ VideoToTexter/
 │   ├── Services/               # FfmpegLocator, FFmpegMicrophoneRecorder, ModelStorageService, UserSettingsService
 │   ├── ViewModels/             # MainWindowViewModel, JobViewModel
 │   └── Views/                  # MainWindow.axaml, MainWindow.axaml.cs
-├── VideoToText.Checks/         # 자동 검증 콘솔 스위트 (34개 항목)
+├── VideoToText.Checks/         # 자동 검증 콘솔 스위트 (38개 항목)
 ├── Doc/                        # ARCHITECTURE.md, FEATURE_SPEC.md, PROJECT_STATUS.md, images/
 ├── build_macos.sh              # macOS (osx-arm64) 독립 실행 .app / ZIP 빌드 스크립트
 ├── bundle_ffmpeg.py            # macOS 앱 번들용 FFmpeg 동적 라이브러리 재배치 스크립트
@@ -133,7 +136,7 @@ VideoToTexter/
 # 데스크톱 앱 실행
 dotnet run --project VideoToText.Avalonia/VideoToText.Avalonia.csproj
 
-# 전체 빌드 및 34개 자동 검증 실행
+# 전체 빌드 및 38개 자동 검증 실행
 dotnet build VideoToText.Checks/VideoToText.Checks.csproj
 dotnet run --project VideoToText.Checks/VideoToText.Checks.csproj --no-build -- --require-ffmpeg
 ```

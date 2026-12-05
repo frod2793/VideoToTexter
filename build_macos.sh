@@ -70,7 +70,7 @@ else
     <key>CFBundleIdentifier</key><string>com.woodenshield.videotexter</string>
     <key>CFBundleName</key><string>VideoTexter</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.3.0</string>
+    <key>CFBundleShortVersionString</key><string>1.4.0</string>
     <key>LSMinimumSystemVersion</key><string>11.0</string>
     <key>NSMicrophoneUsageDescription</key><string>음성 녹음 파일을 만들고 텍스트로 변환하기 위해 마이크를 사용합니다.</string>
 </dict></plist>

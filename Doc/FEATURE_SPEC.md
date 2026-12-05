@@ -233,3 +233,10 @@ VideoToText.Avalonia/Publish/VideoTexter.app
 ### 미지원 범위
 
 실시간 변환, 파형 표시, 오디오 편집, 노이즈 제거는 지원하지 않는다.
+
+---
+
+## 7. 인앱 업데이트 (GitHub Releases)
+
+- 앱 시작 시 `https://api.github.com/repos/frod2793/VideoToTexter/releases/latest`를 조회하거나 상단 `[업데이트 확인]` 버튼으로 최신 릴리즈를 확인합니다.
+- 신규 버전이 감지되면 업데이트 배너가 표시되며, `[지금 업데이트]` 클릭 시 플랫폼별 독립 실행 ZIP(`osx-arm64` / `win-x64`)을 다운로드하고 SHA-256 해시 및 ZIP 실행 파일 구조를 검증한 뒤 안전하게 교체·재시작합니다.

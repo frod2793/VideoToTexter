@@ -90,9 +90,13 @@ public partial class MainWindowViewModel : ViewModelBase
     private DateTime m_recordingStartedAt;
     private DateTime? m_queueStartTime;
     private CancellationTokenSource? m_downloadCts;
+    private CancellationTokenSource? m_updateCts;
+    private UpdateCheckResult? m_latestUpdateResult;
     private readonly bool m_isInitialized;
     private double m_windowWidth = 1120;
     private double m_windowHeight = 780;
+
+    public Action? RequestAppShutdown { get; set; }
 
     [ObservableProperty]
     private string m_videoPath = string.Empty;
@@ -182,6 +186,32 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     private int m_selectedTabIndex;
 
+    [ObservableProperty]
+    private bool m_autoCheckUpdates = true;
+
+    [ObservableProperty]
+    private bool m_isCheckingUpdate;
+
+    [ObservableProperty]
+    private bool m_isUpdateBannerVisible;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanApplyUpdate))]
+    private bool m_isDownloadingUpdate;
+
+    [ObservableProperty]
+    private double m_updateDownloadProgress;
+
+    [ObservableProperty]
+    private string m_updateAvailableVersion = string.Empty;
+
+    [ObservableProperty]
+    private string m_updateBannerMessage = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanApplyUpdate))]
+    private bool m_hasUpdateAsset;
+
     public ObservableCollection<string> Logs { get; } = new();
     public ObservableCollection<ModelInfo> AvailableModels { get; } = new();
     public ObservableCollection<AudioInputDevice> AudioInputDevices { get; } = new();
@@ -206,12 +236,15 @@ public partial class MainWindowViewModel : ViewModelBase
 
     public IReadOnlyList<int> AvailableThreadCounts { get; } = Enumerable.Range(1, Math.Max(1, Environment.ProcessorCount)).ToArray();
 
+    public string CurrentVersion { get; } = GitHubUpdateService.GetCurrentVersion();
+    public string CurrentVersionText => $"v{CurrentVersion}";
     public string RecordingButtonText => IsRecording ? "녹음 중지" : "녹음 시작";
     public bool IsMacOS => OperatingSystem.IsMacOS();
     public bool IsVadModelDownloaded => ResolveModelPath(ModelStorageService.VadModelFileName) != null;
     public bool ShowVadDownloadButton => UseVad && !IsVadModelDownloaded;
     public bool IsQueueEmpty => Jobs.Count == 0;
     public bool IsRunningJob => Jobs.Any(j => j.IsRunning);
+    public bool CanApplyUpdate => HasUpdateAsset && !IsDownloadingUpdate && !IsProcessing && !IsRecording;
     public bool CanDownloadSelectedModel => !IsDownloading && !(AvailableModels.FirstOrDefault(m => m.FileName == SelectedModel)?.IsDownloaded ?? false);
     public bool CanDeleteSelectedModel => !IsDownloading && !IsProcessing && File.Exists(Path.Combine(GetPrimaryModelsDirectory(), SelectedModel ?? string.Empty));
     public bool HasFilteredSegments => FilteredSegments.Count > 0;
@@ -283,6 +316,7 @@ public partial class MainWindowViewModel : ViewModelBase
         ExportJson = settings.ExportJson;
         m_windowWidth = settings.WindowWidth >= 980 ? settings.WindowWidth : 1120;
         m_windowHeight = settings.WindowHeight >= 700 ? settings.WindowHeight : 780;
+        AutoCheckUpdates = settings.AutoCheckUpdates;
     }
 
     private void SaveCurrentSettings()
@@ -306,7 +340,8 @@ public partial class MainWindowViewModel : ViewModelBase
                 ExportJson = ExportJson,
                 SelectedAudioInputDeviceName = SelectedAudioInputDevice?.Name ?? string.Empty,
                 WindowWidth = m_windowWidth,
-                WindowHeight = m_windowHeight
+                WindowHeight = m_windowHeight,
+                AutoCheckUpdates = AutoCheckUpdates
             });
         }
         catch
@@ -617,6 +652,7 @@ public partial class MainWindowViewModel : ViewModelBase
             IsProcessing = isRunning;
             OnPropertyChanged(nameof(CanDeleteSelectedModel));
             OnPropertyChanged(nameof(IsRunningJob));
+            OnPropertyChanged(nameof(CanApplyUpdate));
             if (isRunning)
             {
                 if (!m_queueStartTime.HasValue) m_queueStartTime = DateTime.Now;
@@ -679,7 +715,12 @@ public partial class MainWindowViewModel : ViewModelBase
     partial void OnExportTxtChanged(bool value) => SaveCurrentSettings();
     partial void OnExportVttChanged(bool value) => SaveCurrentSettings();
     partial void OnExportJsonChanged(bool value) => SaveCurrentSettings();
-    partial void OnIsRecordingChanged(bool value) => OnPropertyChanged(nameof(RecordingButtonText));
+    partial void OnIsRecordingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(RecordingButtonText));
+        OnPropertyChanged(nameof(CanApplyUpdate));
+    }
+    partial void OnAutoCheckUpdatesChanged(bool value) => SaveCurrentSettings();
 
     public int AddPathsToQueue(IEnumerable<string> paths)
     {
@@ -840,6 +881,10 @@ public partial class MainWindowViewModel : ViewModelBase
         m_downloadCts?.Cancel();
         m_downloadCts?.Dispose();
         m_downloadCts = null;
+
+        m_updateCts?.Cancel();
+        m_updateCts?.Dispose();
+        m_updateCts = null;
 
         if (m_microphoneRecorder is not null)
         {
@@ -1189,6 +1234,195 @@ public partial class MainWindowViewModel : ViewModelBase
         if (string.IsNullOrEmpty(SelectedLog)) return;
         await CopyToClipboardAsync(SelectedLog);
         Status = "선택한 로그가 클립보드에 복사되었습니다.";
+    }
+
+    [RelayCommand]
+    private async Task CheckForUpdatesAsync()
+    {
+        await CheckForUpdatesInternalAsync(silent: false);
+    }
+
+    public async Task CheckForUpdatesSilentlyAsync()
+    {
+        if (!AutoCheckUpdates) return;
+        await CheckForUpdatesInternalAsync(silent: true);
+    }
+
+    private async Task CheckForUpdatesInternalAsync(bool silent)
+    {
+        if (IsCheckingUpdate) return;
+        IsCheckingUpdate = true;
+        if (!silent)
+        {
+            Status = "GitHub에서 최신 버전을 확인 중...";
+        }
+
+        try
+        {
+            using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+            UpdateCheckResult result = await GitHubUpdateService.CheckForUpdateAsync(
+                httpClient,
+                CurrentVersion,
+                OperatingSystem.IsMacOS(),
+                OperatingSystem.IsWindows());
+
+            m_latestUpdateResult = result;
+            if (result.IsUpdateAvailable)
+            {
+                UpdateAvailableVersion = $"v{result.LatestVersion}";
+                HasUpdateAsset = result.PlatformAsset != null;
+                UpdateBannerMessage = HasUpdateAsset
+                    ? $"새 버전({UpdateAvailableVersion})이 출시되었습니다. 클릭하여 자동 업데이트할 수 있습니다."
+                    : $"새 버전({UpdateAvailableVersion})이 출시되었습니다. 릴리즈 페이지에서 직접 다운로드하세요.";
+                IsUpdateBannerVisible = true;
+                Status = $"업데이트 가능: {UpdateAvailableVersion}";
+            }
+            else if (!silent)
+            {
+                IsUpdateBannerVisible = false;
+                Status = $"현재 최신 버전({CurrentVersionText})입니다.";
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!silent)
+            {
+                Status = $"업데이트 확인 실패: {ex.Message}";
+            }
+        }
+        finally
+        {
+            IsCheckingUpdate = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task ApplyUpdateAsync()
+    {
+        if (m_latestUpdateResult is not { IsUpdateAvailable: true, PlatformAsset: { } asset })
+        {
+            return;
+        }
+
+        if (IsProcessing || IsRecording)
+        {
+            Status = "녹음 또는 변환 작업 중에는 업데이트를 적용할 수 없습니다.";
+            return;
+        }
+
+        m_updateCts?.Cancel();
+        m_updateCts?.Dispose();
+        m_updateCts = new CancellationTokenSource();
+        CancellationToken token = m_updateCts.Token;
+
+        IsDownloadingUpdate = true;
+        UpdateDownloadProgress = 0;
+        UpdateBannerMessage = $"{asset.Name} 다운로드 및 무결성 검증 중...";
+
+        try
+        {
+            string updateDir = Path.Combine(Path.GetTempPath(), "VideoToTexter", "Updates");
+            string zipPath = Path.Combine(updateDir, asset.Name);
+            var progress = new Progress<double>(p => UpdateDownloadProgress = p);
+
+            using var httpClient = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+            await GitHubUpdateService.DownloadAndVerifyUpdateAsync(
+                httpClient,
+                asset.DownloadUrl,
+                zipPath,
+                m_latestUpdateResult.ExpectedSha256,
+                OperatingSystem.IsMacOS(),
+                OperatingSystem.IsWindows(),
+                progress,
+                token);
+
+            InstallTarget installTarget = GitHubUpdateService.TryResolveInstallTarget(
+                AppDomain.CurrentDomain.BaseDirectory,
+                OperatingSystem.IsMacOS(),
+                OperatingSystem.IsWindows());
+
+            if (!installTarget.CanApplyInPlace)
+            {
+                UpdateBannerMessage = $"검증 완료: 개발 실행 모드에서는 자동 교체를 건너뜁니다 ({zipPath})";
+                Status = "업데이트 패키지 검증 완료 (개발 모드)";
+                RevealFileInExplorerOrFinder(zipPath);
+                return;
+            }
+
+            int pid = Environment.ProcessId;
+            string script = installTarget.IsMacOsAppBundle
+                ? GitHubUpdateService.BuildMacOsUpdateScript(pid, zipPath, installTarget.TargetPath)
+                : GitHubUpdateService.BuildWindowsUpdateScript(pid, zipPath, installTarget.TargetPath);
+
+            UpdateBannerMessage = "업데이트 적용을 위해 앱을 재시작합니다...";
+            GitHubUpdateService.LaunchUpdaterScript(script, installTarget.IsMacOsAppBundle);
+            RequestAppShutdown?.Invoke();
+        }
+        catch (OperationCanceledException)
+        {
+            UpdateBannerMessage = "업데이트 다운로드가 취소되었습니다.";
+            Status = "업데이트 다운로드 취소됨";
+        }
+        catch (Exception ex)
+        {
+            UpdateBannerMessage = $"업데이트 실패: {ex.Message}";
+            Status = $"업데이트 실패: {ex.Message}";
+        }
+        finally
+        {
+            IsDownloadingUpdate = false;
+            m_updateCts?.Dispose();
+            m_updateCts = null;
+        }
+    }
+
+    [RelayCommand]
+    private void CancelUpdateDownload()
+    {
+        m_updateCts?.Cancel();
+    }
+
+    [RelayCommand]
+    private void OpenReleasePage()
+    {
+        string url = m_latestUpdateResult?.ReleaseUrl ?? GitHubUpdateService.DefaultReleasesPageUrl;
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Process.Start(new ProcessStartInfo("cmd.exe") { Arguments = $"/c start \"\" \"{url}\"", UseShellExecute = false, CreateNoWindow = true });
+            }
+            else if (OperatingSystem.IsMacOS())
+            {
+                Process.Start(new ProcessStartInfo("open") { ArgumentList = { url }, UseShellExecute = false });
+            }
+        }
+        catch (Exception ex)
+        {
+            Status = $"릴리즈 페이지 열기 실패: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private void DismissUpdateBanner()
+    {
+        IsUpdateBannerVisible = false;
+    }
+
+    private static void RevealFileInExplorerOrFinder(string filePath)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe") { Arguments = $"/select,\"{filePath}\"", UseShellExecute = false });
+            }
+            else if (OperatingSystem.IsMacOS())
+            {
+                Process.Start(new ProcessStartInfo("open") { ArgumentList = { "-R", filePath }, UseShellExecute = false });
+            }
+        }
+        catch { }
     }
 
     [RelayCommand]

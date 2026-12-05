@@ -133,6 +133,7 @@ sequenceDiagram
 | `FfmpegLocator` | 번들/Homebrew/시스템 FFmpeg 경로 탐색 및 설정 | `Xabe.FFmpeg` |
 | `ModelStorageService` | 모델 경로 해석, 다운로드·취소·삭제, 양자화/로컬 모델·Silero VAD 관리 | `HttpClient` |
 | `UserSettingsService` | `LocalApplicationData/VideoTexter/settings.json` 영속화 | `System.Text.Json` |
+| `GitHubUpdateService` | GitHub Releases 최신 버전 확인, SHA-256·ZIP 무결성 검증 및 인앱 교체/재시작 | `HttpClient`, `System.IO.Compression` |
 | `JobQueueManager` | 등록 스냅샷 기반 순차 실행, 현재 작업 취소·재시도·순서 이동 | `VideoToTextApp` |
 | `VideoToTextApp` | 전체 파이프라인 조율 및 출력 충돌 정책(`Fail`/`AutoRename`/`Overwrite`) | `IAudioExtractor`, `ITranscriptionService`, `ISubtitleExportService` |
 | `FFmpegAudioExtractor` | 영상/음성 → 16kHz 모노 WAV 추출 | `Xabe.FFmpeg` |

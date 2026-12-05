@@ -1,7 +1,7 @@
 # 비디오 텍스터 (Video Texter) — 프로젝트 진행 상황
 
 > **최종 업데이트**: 2026-12-05
-> **버전**: 1.3.0
+> **버전**: 1.4.0
 > **플랫폼**: macOS (Apple Silicon / arm64) · Windows (x64)
 
 ---
@@ -37,7 +37,7 @@
 - `dotnet run --project VideoToText.Checks/VideoToText.Checks.csproj`: 성공 17건, 실패 0건, SKIP 0건.
 - `dotnet build` 3회(`VideoToText`, `VideoToText.Avalonia`, `VideoToText.Checks`): 각 경고 0개, 오류 0개.
 - `git diff --check`: 문서와 현재 작업트리 diff에 공백 오류 없음.
-- `dotnet run --project VideoToText.Checks/VideoToText.Checks.csproj --no-build -- --require-ffmpeg`: 34/34 PASS, FAIL 0, SKIP 0.
+- `dotnet run --project VideoToText.Checks/VideoToText.Checks.csproj --no-build -- --require-ffmpeg`: 38/38 PASS, FAIL 0, SKIP 0.
 - `./build_macos.sh` 및 `./build_windows.sh`: macOS ARM64 및 Windows x64 독립 실행 패키지 생성 완료.
 
 ## 4. 음성 입력 구현 범위
