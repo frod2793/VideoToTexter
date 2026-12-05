@@ -214,7 +214,7 @@
                                       ItemsSource="{Binding AvailableThreadCounts}"
                                       SelectedItem="{Binding ThreadCount}"
                                       Width="64" FontSize="11" Background="#2B2B2B" BorderThickness="0"/>
-                            <CheckBox Content="Metal GPU (실험적)" IsChecked="{Binding UseMetalGpu}" FontSize="11" VerticalAlignment="Center"/>
+                            <CheckBox Content="Metal GPU (실험적)" IsChecked="{Binding UseMetalGpu}" IsVisible="{Binding IsMacOS}" FontSize="11" VerticalAlignment="Center"/>
                         </StackPanel>
                     </StackPanel>
 

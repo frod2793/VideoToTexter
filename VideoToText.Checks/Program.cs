@@ -257,6 +257,7 @@ namespace VideoToText.Checks
             await ExecuteCheck("28. WhisperTranscriptionService 언어·번역·스레드 설정", ImprovementChecks.CheckWhisperServiceOptionsAsync, () => passCount++, () => failCount++);
             await ExecuteCheck("29. UserSettingsService JSON 저장/로드 및 손상 파일 폴백", ImprovementChecks.CheckUserSettingsPersistenceAsync, () => passCount++, () => failCount++);
             await ExecuteCheck("30. 확장 미디어 포맷 및 대기 작업별 모델 검증", ImprovementChecks.CheckExpandedMediaAndPerJobModelValidationAsync, () => passCount++, () => failCount++);
+            await ExecuteCheck("31. Windows DirectShow 장치 파싱 및 녹음 인자 검증", ImprovementChecks.CheckWindowsDshowRecorderAsync, () => passCount++, () => failCount++);
 
             Console.WriteLine("========================================");
             Console.WriteLine($"검증 결과: 성공 {passCount}건, 실패 {failCount}건, 건너뜀(SKIP) {skipCount}건");

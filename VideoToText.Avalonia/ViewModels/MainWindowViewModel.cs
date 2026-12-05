@@ -203,6 +203,7 @@ public partial class MainWindowViewModel : ViewModelBase
     public IReadOnlyList<int> AvailableThreadCounts { get; } = Enumerable.Range(1, Math.Max(1, Environment.ProcessorCount)).ToArray();
 
     public string RecordingButtonText => IsRecording ? "녹음 중지" : "녹음 시작";
+    public bool IsMacOS => OperatingSystem.IsMacOS();
     public bool IsQueueEmpty => Jobs.Count == 0;
     public bool IsRunningJob => Jobs.Any(j => j.IsRunning);
     public bool CanDownloadSelectedModel => !IsDownloading && !(AvailableModels.FirstOrDefault(m => m.FileName == SelectedModel)?.IsDownloaded ?? false);
@@ -895,15 +896,37 @@ public partial class MainWindowViewModel : ViewModelBase
         try
         {
             string? firstFile = job.ExportedFiles.FirstOrDefault(File.Exists);
+            string targetDir = !string.IsNullOrWhiteSpace(job.OutputPath) && Directory.Exists(job.OutputPath)
+                ? job.OutputPath
+                : Path.GetDirectoryName(job.FullPath) ?? string.Empty;
+
+            if (OperatingSystem.IsWindows())
+            {
+                if (firstFile != null)
+                {
+                    Process.Start(new ProcessStartInfo("explorer.exe")
+                    {
+                        Arguments = $"/select,\"{firstFile}\"",
+                        UseShellExecute = false
+                    });
+                    return;
+                }
+                if (Directory.Exists(targetDir))
+                {
+                    Process.Start(new ProcessStartInfo("explorer.exe")
+                    {
+                        ArgumentList = { targetDir },
+                        UseShellExecute = false
+                    });
+                }
+                return;
+            }
+
             if (firstFile != null)
             {
                 Process.Start(new ProcessStartInfo("open") { ArgumentList = { "-R", firstFile }, UseShellExecute = false });
                 return;
             }
-
-            string targetDir = !string.IsNullOrWhiteSpace(job.OutputPath) && Directory.Exists(job.OutputPath)
-                ? job.OutputPath
-                : Path.GetDirectoryName(job.FullPath) ?? string.Empty;
 
             if (Directory.Exists(targetDir))
             {

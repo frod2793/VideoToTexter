@@ -26,6 +26,8 @@ public sealed class AudioInputDevice
 public sealed class FFmpegMicrophoneRecorder : IAsyncDisposable
 {
     private static readonly Regex s_devicePattern = new(@"\[(\d+)\]\s+(.+)$", RegexOptions.Compiled);
+    private static readonly Regex s_dshowQuotedAudioPattern = new("^\\[dshow.*?\\]\\s+\"([^\"]+)\"\\s+\\(audio\\)", RegexOptions.Compiled);
+    private static readonly Regex s_dshowLegacyPattern = new("^\\[dshow.*?\\]\\s+\"([^\"]+)\"\\s*$", RegexOptions.Compiled);
 
     private readonly string m_ffmpegPath;
     private Process? m_process;
@@ -90,6 +92,66 @@ public sealed class FFmpegMicrophoneRecorder : IAsyncDisposable
         return arguments;
     }
 
+    internal static IReadOnlyList<AudioInputDevice> ParseWindowsDshowAudioDevices(string stderr)
+    {
+        var devices = new List<AudioInputDevice> { new(null, "시스템 기본 마이크") };
+        var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        bool inLegacyAudioSection = false;
+        int nextIndex = 0;
+
+        foreach (string rawLine in stderr.Split('\n'))
+        {
+            string line = rawLine.TrimEnd('\r');
+            Match modernMatch = s_dshowQuotedAudioPattern.Match(line);
+            if (modernMatch.Success)
+            {
+                string name = modernMatch.Groups[1].Value.Trim();
+                if (!string.IsNullOrEmpty(name) && seenNames.Add(name))
+                {
+                    devices.Add(new AudioInputDevice(nextIndex++, name));
+                }
+                continue;
+            }
+
+            if (line.Contains("DirectShow audio devices", StringComparison.Ordinal))
+            {
+                inLegacyAudioSection = true;
+                continue;
+            }
+
+            if (inLegacyAudioSection && line.Contains("DirectShow video devices", StringComparison.Ordinal))
+            {
+                inLegacyAudioSection = false;
+                continue;
+            }
+
+            if (!inLegacyAudioSection || line.Contains("Alternative name", StringComparison.Ordinal)) continue;
+
+            Match legacyMatch = s_dshowLegacyPattern.Match(line);
+            if (legacyMatch.Success)
+            {
+                string name = legacyMatch.Groups[1].Value.Trim();
+                if (!string.IsNullOrEmpty(name) && seenNames.Add(name))
+                {
+                    devices.Add(new AudioInputDevice(nextIndex++, name));
+                }
+            }
+        }
+
+        return devices;
+    }
+
+    internal static IReadOnlyList<string> BuildWindowsRecordingArguments(string deviceName, string tempPath)
+    {
+        return new[]
+        {
+            "-hide_banner", "-loglevel", "warning",
+            "-f", "dshow",
+            "-i", $"audio={deviceName}",
+            "-vn", "-c:a", "aac", "-b:a", "128k", "-f", "ipod", tempPath
+        };
+    }
+
     internal static string GetUniqueRecordingPath(string directory, DateTime now)
     {
         string stem = $"녹음_{now:yyyyMMdd_HHmmss}";
@@ -104,12 +166,12 @@ public sealed class FFmpegMicrophoneRecorder : IAsyncDisposable
     {
         var startInfo = new ProcessStartInfo(m_ffmpegPath) { RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
         startInfo.ArgumentList.Add("-hide_banner");
-        startInfo.ArgumentList.Add("-f");
-        startInfo.ArgumentList.Add("avfoundation");
         startInfo.ArgumentList.Add("-list_devices");
         startInfo.ArgumentList.Add("true");
+        startInfo.ArgumentList.Add("-f");
+        startInfo.ArgumentList.Add(OperatingSystem.IsWindows() ? "dshow" : "avfoundation");
         startInfo.ArgumentList.Add("-i");
-        startInfo.ArgumentList.Add("");
+        startInfo.ArgumentList.Add(OperatingSystem.IsWindows() ? "dummy" : "");
 
         Process? process = null;
         try
@@ -119,7 +181,9 @@ public sealed class FFmpegMicrophoneRecorder : IAsyncDisposable
             Task<string> stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
             await process.WaitForExitAsync(cancellationToken);
             string stderr = await stderrTask;
-            IReadOnlyList<AudioInputDevice> devices = ParseAudioDevices(stderr);
+            IReadOnlyList<AudioInputDevice> devices = OperatingSystem.IsWindows()
+                ? ParseWindowsDshowAudioDevices(stderr)
+                : ParseAudioDevices(stderr);
             if (devices.Count == 1) throw new InvalidOperationException($"오디오 입력 장치를 찾지 못했습니다. {stderr}");
             return devices;
         }
@@ -139,15 +203,38 @@ public sealed class FFmpegMicrophoneRecorder : IAsyncDisposable
         }
     }
 
-    public Task StartAsync(AudioInputDevice device, string outputDirectory, CancellationToken cancellationToken = default)
+    public async Task StartAsync(AudioInputDevice device, string outputDirectory, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!Directory.Exists(outputDirectory)) throw new DirectoryNotFoundException($"녹음 저장 폴더를 찾을 수 없습니다: {outputDirectory}");
         if (m_process is not null) throw new InvalidOperationException("이전 녹음 프로세스가 정리되지 않았습니다.");
 
+        IReadOnlyList<string> arguments;
         string finalPath = GetUniqueRecordingPath(outputDirectory, DateTime.Now);
         string tempPath = finalPath + ".part";
         if (File.Exists(tempPath)) throw new IOException($"임시 녹음 파일이 이미 있습니다: {tempPath}");
+
+        if (OperatingSystem.IsWindows())
+        {
+            string deviceName;
+            if (device.Index is null)
+            {
+                IReadOnlyList<AudioInputDevice> devices = await ListAudioInputDevicesAsync(cancellationToken);
+                AudioInputDevice firstActual = devices.Count > 1
+                    ? devices[1]
+                    : throw new InvalidOperationException("사용 가능한 Windows 오디오 입력 장치를 찾을 수 없습니다.");
+                deviceName = firstActual.Name;
+            }
+            else
+            {
+                deviceName = device.Name;
+            }
+            arguments = BuildWindowsRecordingArguments(deviceName, tempPath);
+        }
+        else
+        {
+            arguments = BuildRecordingArguments(device, tempPath);
+        }
 
         var startInfo = new ProcessStartInfo(m_ffmpegPath)
         {
@@ -156,14 +243,13 @@ public sealed class FFmpegMicrophoneRecorder : IAsyncDisposable
             UseShellExecute = false,
             CreateNoWindow = true
         };
-        foreach (string argument in BuildRecordingArguments(device, tempPath)) startInfo.ArgumentList.Add(argument);
+        foreach (string argument in arguments) startInfo.ArgumentList.Add(argument);
 
         Process process = Process.Start(startInfo) ?? throw new InvalidOperationException("FFmpeg 녹음을 시작하지 못했습니다.");
         m_process = process;
         m_stderrTask = process.StandardError.ReadToEndAsync();
         m_tempPath = tempPath;
         m_finalPath = finalPath;
-        return Task.CompletedTask;
     }
 
     public async Task<string> StopAsync(CancellationToken cancellationToken = default)

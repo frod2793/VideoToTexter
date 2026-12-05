@@ -344,6 +344,34 @@ internal static class ImprovementChecks
         }
     }
 
+    internal static Task CheckWindowsDshowRecorderAsync()
+    {
+        const string sampleStderr = """
+            [dshow @ 000001] "Integrated Camera" (video)
+            [dshow @ 000001]   Alternative name "@device_pnp_..."
+            [dshow @ 000001] "Microphone Array (Realtek(R) Audio)" (audio)
+            [dshow @ 000001]   Alternative name "@device_cm_..."
+            [dshow @ 000001] "마이크 (USB Audio Device)" (audio)
+            """;
+
+        IReadOnlyList<AudioInputDevice> devices = FFmpegMicrophoneRecorder.ParseWindowsDshowAudioDevices(sampleStderr);
+        Assert(devices.Count == 3, $"Windows 장치 개수 불일치: {devices.Count}");
+        Assert(devices[0].Index is null && devices[0].Name == "시스템 기본 마이크", "기본 마이크 항목 누락");
+        Assert(devices[1].Name == "Microphone Array (Realtek(R) Audio)", $"첫 번째 마이크 이름 불일치: {devices[1].Name}");
+        Assert(devices[2].Name == "마이크 (USB Audio Device)", $"두 번째 마이크 이름 불일치: {devices[2].Name}");
+
+        IReadOnlyList<string> args = FFmpegMicrophoneRecorder.BuildWindowsRecordingArguments(
+            "Microphone Array (Realtek(R) Audio)",
+            @"C:\temp\rec.m4a.part");
+        string joined = string.Join(" ", args);
+        Assert(joined.Contains("-f dshow -i audio=Microphone Array (Realtek(R) Audio)", StringComparison.Ordinal),
+            $"Windows dshow 인자 오류: {joined}");
+        Assert(joined.Contains("-vn -c:a aac -b:a 128k -f ipod C:\\temp\\rec.m4a.part", StringComparison.Ordinal),
+            $"Windows 출력 인자 오류: {joined}");
+
+        return Task.CompletedTask;
+    }
+
     private static void WriteMinimalWavFile(string path)
     {
         // 16kHz mono 16-bit PCM WAV (0.1초 무음 = 3200 bytes)
