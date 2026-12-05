@@ -13,6 +13,8 @@ namespace VideoToText.Infrastructure
     /// </summary>
     public class PlainTextExporter : ISubtitleExportService
     {
+        public string FileExtension => ".txt";
+
         public async Task ExportAsync(IEnumerable<TranscriptionResultDTO> results, string outputPath)
         {
             var sb = new StringBuilder();

@@ -10,6 +10,11 @@ namespace VideoToText.Core
     public interface ISubtitleExportService
     {
         /// <summary>
+        /// [설명]: 이 내보내기 구현체가 생성하는 파일 확장자(예: .srt, .txt)입니다.
+        /// </summary>
+        string FileExtension { get; }
+
+        /// <summary>
         /// [설명]: 변환 결과 리스트를 받아 파일로 저장합니다.
         /// </summary>
         /// <param name="results">변환 결과 데이터 리스트</param>

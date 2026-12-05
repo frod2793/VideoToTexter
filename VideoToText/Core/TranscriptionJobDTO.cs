@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace VideoToText.Core
 {
@@ -24,6 +25,16 @@ namespace VideoToText.Core
         public string VideoPath { get; set; } = string.Empty;
         public string OutputPath { get; set; } = string.Empty;
         public string ModelName { get; set; } = string.Empty;
+        public string Language { get; set; } = "ko";
+        public bool TranslateToEnglish { get; set; }
+        public int ThreadCount { get; set; } = Math.Clamp(Environment.ProcessorCount / 2, 1, 8);
+        public bool UseMetalGpu { get; set; }
+        public ExportConflictPolicy ConflictPolicy { get; set; } = ExportConflictPolicy.FailPreserveExisting;
+        public bool ExportSrt { get; set; } = true;
+        public bool ExportTxt { get; set; } = true;
+        public bool ExportVtt { get; set; }
+        public bool ExportJson { get; set; }
+        public List<string> ExportedFiles { get; set; } = new List<string>();
         public JobStatus Status { get; set; } = JobStatus.Pending;
         public float Progress { get; set; }
         public string StatusMessage { get; set; } = "대기 중";

@@ -15,6 +15,8 @@ namespace VideoToText.Application
         private readonly List<TranscriptionJobDTO> m_jobs = new List<TranscriptionJobDTO>();
         private readonly Func<TranscriptionJobDTO, VideoToTextApp> m_appProvider;
         private CancellationTokenSource? m_cts;
+        private CancellationTokenSource? m_currentJobCts;
+        private readonly object m_currentJobLock = new object();
         private bool m_isProcessing;
         private bool m_isPaused = true;
         private bool m_lastReportedProcessingState = false;
@@ -49,6 +51,7 @@ namespace VideoToText.Application
         public event Action<TranscriptionJobDTO>? JobAdded;
         public event Action<TranscriptionJobDTO>? JobUpdated;
         public event Action<TranscriptionJobDTO>? JobRemoved;
+        public event Action? JobsReordered;
         public event Action<bool>? ProcessingStateChanged;
         public event Action<TranscriptionJobDTO, TranscriptionResultDTO>? SegmentDetected;
 
@@ -138,6 +141,65 @@ namespace VideoToText.Application
             m_cts?.Cancel();
         }
 
+        public void CancelCurrentJob()
+        {
+            lock (m_currentJobLock)
+            {
+                m_currentJobCts?.Cancel();
+            }
+        }
+
+        public bool RetryJob(Guid jobId)
+        {
+            TranscriptionJobDTO? job;
+            lock (m_jobs)
+            {
+                job = m_jobs.FirstOrDefault(j => j.Id == jobId);
+                if (job == null || (job.Status != JobStatus.Failed && job.Status != JobStatus.Cancelled))
+                {
+                    return false;
+                }
+
+                job.Status = JobStatus.Pending;
+                job.Progress = 0;
+                job.StatusMessage = "재시도 대기 중";
+                job.StartTime = null;
+                job.EndTime = null;
+                job.ExportedFiles.Clear();
+            }
+
+            m_signal.Release();
+            JobUpdated?.Invoke(job);
+            return true;
+        }
+
+        public bool MoveJob(Guid jobId, int delta)
+        {
+            if (delta == 0) return false;
+
+            lock (m_jobs)
+            {
+                int index = m_jobs.FindIndex(j => j.Id == jobId);
+                if (index < 0 || m_jobs[index].Status == JobStatus.Running)
+                {
+                    return false;
+                }
+
+                int targetIndex = index + (delta < 0 ? -1 : 1);
+                if (targetIndex < 0 || targetIndex >= m_jobs.Count || m_jobs[targetIndex].Status == JobStatus.Running)
+                {
+                    return false;
+                }
+
+                var item = m_jobs[index];
+                m_jobs.RemoveAt(index);
+                m_jobs.Insert(targetIndex, item);
+            }
+
+            JobsReordered?.Invoke();
+            return true;
+        }
+
         public async Task StartBackgroundWorkerAsync(CancellationToken cancellationToken = default)
         {
             if (m_isProcessing) return;
@@ -213,6 +275,12 @@ namespace VideoToText.Application
 
         private async Task ExecuteJobInternal(TranscriptionJobDTO job, CancellationToken token)
         {
+            CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+            lock (m_currentJobLock)
+            {
+                m_currentJobCts = linkedCts;
+            }
+
             try
             {
                 job.Status = JobStatus.Running;
@@ -240,7 +308,13 @@ namespace VideoToText.Application
                         job.Progress = p * 100;
                         JobUpdated?.Invoke(job);
                     },
-                    cancellationToken: token
+                    cancellationToken: linkedCts.Token,
+                    conflictPolicy: job.ConflictPolicy,
+                    useMetalGpu: job.UseMetalGpu,
+                    onExportCompleted: (files) =>
+                    {
+                        job.ExportedFiles = files.ToList();
+                    }
                 );
 
                 job.Status = JobStatus.Completed;
@@ -260,6 +334,14 @@ namespace VideoToText.Application
             }
             finally
             {
+                lock (m_currentJobLock)
+                {
+                    if (ReferenceEquals(m_currentJobCts, linkedCts))
+                    {
+                        m_currentJobCts = null;
+                    }
+                }
+                linkedCts.Dispose();
                 JobUpdated?.Invoke(job);
             }
         }

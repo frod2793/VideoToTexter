@@ -1,29 +1,36 @@
 using System;
-using System.Collections.ObjectModel;
-using System.IO;
-using System.Threading.Tasks;
-using CommunityToolkit.Mvvm.ComponentModel;
-using CommunityToolkit.Mvvm.Input;
-using VideoToText.Application;
-using VideoToText.Infrastructure;
-using VideoToText.Core;
-using Avalonia.Platform.Storage;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
 using System.Linq;
-using Xabe.FFmpeg;
 using System.Net.Http;
 using System.Threading;
+using System.Threading.Tasks;
 using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using VideoToText.Avalonia.Services;
+using VideoToText.Core;
+using VideoToText.Infrastructure;
+using VideoToTextAppCore = VideoToText.Application.VideoToTextApp;
+using JobQueueManagerCore = VideoToText.Application.JobQueueManager;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("VideoToText.Checks")]
 
 namespace VideoToText.Avalonia.ViewModels;
 
+public sealed record LanguageOption(string Code, string DisplayName);
+
+public sealed record ConflictPolicyOption(ExportConflictPolicy Policy, string DisplayName);
+
 public partial class MainWindowViewModel : ViewModelBase
 {
-    public static IReadOnlyList<string> SupportedMediaPatterns { get; } =
-        new[] { "*.mp4", "*.mkv", "*.mov", "*.avi", "*.mp3", "*.m4a", "*.wav" };
+    public static IReadOnlyList<string> SupportedMediaPatterns { get; } = new[]
+    {
+        "*.mp4", "*.mkv", "*.mov", "*.avi", "*.webm",
+        "*.mp3", "*.m4a", "*.wav", "*.flac", "*.ogg", "*.aac"
+    };
 
     internal static bool IsSupportedMediaPath(string path)
     {
@@ -32,103 +39,60 @@ public partial class MainWindowViewModel : ViewModelBase
             string.Equals(extension, pattern.Substring(1), StringComparison.OrdinalIgnoreCase));
     }
 
-    internal static string GetPrimaryModelsDirectory()
-    {
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VideoTexter", "Models");
-    }
+    internal static string GetPrimaryModelsDirectory() => ModelStorageService.GetPrimaryModelsDirectory();
 
-    internal static string GetLegacyModelsDirectory()
-    {
-        return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Models");
-    }
+    internal static string GetLegacyModelsDirectory() => ModelStorageService.GetLegacyModelsDirectory();
 
     internal static string? ResolveModelPath(string fileName, string? primaryDir = null, string? legacyDir = null)
-    {
-        if (string.IsNullOrWhiteSpace(fileName)) return null;
+        => ModelStorageService.ResolveModelPath(fileName, primaryDir, legacyDir);
 
-        string primary = primaryDir ?? GetPrimaryModelsDirectory();
-        string primaryPath = Path.Combine(primary, fileName);
-        if (File.Exists(primaryPath)) return primaryPath;
-
-        string legacy = legacyDir ?? GetLegacyModelsDirectory();
-        string legacyPath = Path.Combine(legacy, fileName);
-        if (File.Exists(legacyPath)) return legacyPath;
-
-        return null;
-    }
-
-    internal static async Task DownloadModelFileAsync(
+    internal static Task DownloadModelFileAsync(
         HttpClient httpClient,
         string url,
         string destinationPath,
         IProgress<double>? progress = null,
         CancellationToken cancellationToken = default)
+        => ModelStorageService.DownloadModelFileAsync(httpClient, url, destinationPath, progress, cancellationToken);
+
+    internal static string? ValidatePendingJobModels(
+        IEnumerable<TranscriptionJobDTO> jobs,
+        Func<string, string?> modelPathResolver)
     {
-        string? dir = Path.GetDirectoryName(destinationPath);
-        if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+        var pendingJobs = jobs.Where(j => j.Status == JobStatus.Pending || j.Status == JobStatus.Scheduled).ToList();
+        if (pendingJobs.Count == 0)
         {
-            Directory.CreateDirectory(dir);
+            return "실행 대기 중인 작업이 없습니다.";
         }
 
-        string partPath = destinationPath + ".part";
-        if (File.Exists(partPath))
+        foreach (var job in pendingJobs)
         {
-            try { File.Delete(partPath); } catch { }
-        }
-
-        using var response = await httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        response.EnsureSuccessStatusCode();
-
-        long? contentLength = response.Content.Headers.ContentLength;
-        long totalRead = 0;
-
-        try
-        {
-            using (var contentStream = await response.Content.ReadAsStreamAsync(cancellationToken))
-            using (var fileStream = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 8192, useAsync: true))
+            if (string.IsNullOrWhiteSpace(job.ModelName))
             {
-                byte[] buffer = new byte[8192];
-                int readCount;
-                while ((readCount = await contentStream.ReadAsync(buffer, 0, buffer.Length, cancellationToken)) > 0)
-                {
-                    await fileStream.WriteAsync(buffer, 0, readCount, cancellationToken);
-                    totalRead += readCount;
-                    if (contentLength.HasValue && contentLength.Value > 0)
-                    {
-                        progress?.Report((double)totalRead / contentLength.Value * 100.0);
-                    }
-                }
-                await fileStream.FlushAsync(cancellationToken);
+                return $"작업 '{Path.GetFileName(job.VideoPath)}'에 모델이 지정되지 않았습니다.";
             }
 
-            if (contentLength.HasValue && contentLength.Value >= 0)
+            string? resolved = modelPathResolver(job.ModelName);
+            if (string.IsNullOrEmpty(resolved) || !File.Exists(resolved))
             {
-                if (totalRead != contentLength.Value)
-                {
-                    throw new IOException($"다운로드된 바이트 수({totalRead})가 Content-Length({contentLength.Value})와 일치하지 않습니다.");
-                }
+                return $"오류: 작업 '{Path.GetFileName(job.VideoPath)}'의 모델({job.ModelName})을 찾을 수 없습니다.";
             }
+        }
 
-            File.Move(partPath, destinationPath, overwrite: true);
-        }
-        catch
-        {
-            try
-            {
-                if (File.Exists(partPath)) File.Delete(partPath);
-            }
-            catch { }
-            throw;
-        }
+        return null;
     }
 
     private readonly IJobQueueManager m_queueManager;
     private WhisperTranscriptionService? m_cachedSttService;
-    private VideoToTextApp? m_cachedApp;
-    private string? m_lastModelPath;
+    private VideoToTextAppCore? m_cachedApp;
+    private string? m_lastAppCacheKey;
     private FFmpegMicrophoneRecorder? m_microphoneRecorder;
     private DispatcherTimer? m_recordingTimer;
     private DateTime m_recordingStartedAt;
+    private DateTime? m_queueStartTime;
+    private CancellationTokenSource? m_downloadCts;
+    private readonly bool m_isInitialized;
+    private double m_windowWidth = 1060;
+    private double m_windowHeight = 760;
 
     [ObservableProperty]
     private string m_videoPath = string.Empty;
@@ -140,19 +104,19 @@ public partial class MainWindowViewModel : ViewModelBase
     private string m_status = "준비됨";
 
     [ObservableProperty]
-    private double m_progress = 0;
+    private double m_progress;
 
     [ObservableProperty]
-    private double m_totalProgress = 0;
+    private double m_totalProgress;
 
     [ObservableProperty]
-    private string m_totalProgressText = "";
+    private string m_totalProgressText = string.Empty;
 
     [ObservableProperty]
-    private string m_currentJobProgressText = "";
+    private string m_currentJobProgressText = string.Empty;
 
     [ObservableProperty]
-    private bool m_isProcessing = false;
+    private bool m_isProcessing;
 
     [ObservableProperty]
     private string m_selectedModel = string.Empty;
@@ -161,10 +125,10 @@ public partial class MainWindowViewModel : ViewModelBase
     private string m_estimatedTimeRemaining = string.Empty;
 
     [ObservableProperty]
-    private double m_downloadProgress = 0;
+    private double m_downloadProgress;
 
     [ObservableProperty]
-    private bool m_isDownloading = false;
+    private bool m_isDownloading;
 
     [ObservableProperty]
     private string? m_selectedLog;
@@ -178,97 +142,227 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     private string m_recordingElapsed = "00:00:00";
 
+    [ObservableProperty]
+    private LanguageOption m_selectedLanguageOption;
+
+    [ObservableProperty]
+    private bool m_translateToEnglish;
+
+    [ObservableProperty]
+    private int m_threadCount = Math.Clamp(Environment.ProcessorCount / 2, 1, 8);
+
+    [ObservableProperty]
+    private bool m_useMetalGpu;
+
+    [ObservableProperty]
+    private ConflictPolicyOption m_selectedConflictPolicyOption;
+
+    [ObservableProperty]
+    private bool m_exportSrt = true;
+
+    [ObservableProperty]
+    private bool m_exportTxt = true;
+
+    [ObservableProperty]
+    private bool m_exportVtt;
+
+    [ObservableProperty]
+    private bool m_exportJson;
+
+    [ObservableProperty]
+    private JobViewModel? m_selectedJob;
+
+    [ObservableProperty]
+    private string m_transcriptSearchQuery = string.Empty;
+
+    [ObservableProperty]
+    private int m_selectedTabIndex;
+
     public ObservableCollection<string> Logs { get; } = new();
-
     public ObservableCollection<ModelInfo> AvailableModels { get; } = new();
-
     public ObservableCollection<AudioInputDevice> AudioInputDevices { get; } = new();
+    public ObservableCollection<JobViewModel> Jobs { get; } = new();
+    public ObservableCollection<TranscriptSegmentViewModel> FilteredSegments { get; } = new();
+
+    public IReadOnlyList<LanguageOption> LanguageOptions { get; } = new LanguageOption[]
+    {
+        new("auto", "자동 감지 (Auto)"),
+        new("ko", "한국어 (ko)"),
+        new("en", "영어 (en)"),
+        new("ja", "일본어 (ja)"),
+        new("zh", "중국어 (zh)")
+    };
+
+    public IReadOnlyList<ConflictPolicyOption> ConflictPolicyOptions { get; } = new ConflictPolicyOption[]
+    {
+        new(ExportConflictPolicy.FailPreserveExisting, "기존 파일 보존 (실패)"),
+        new(ExportConflictPolicy.AutoRename, "자동 번호 붙이기 (_1)"),
+        new(ExportConflictPolicy.Overwrite, "덮어쓰기")
+    };
+
+    public IReadOnlyList<int> AvailableThreadCounts { get; } = Enumerable.Range(1, Math.Max(1, Environment.ProcessorCount)).ToArray();
 
     public string RecordingButtonText => IsRecording ? "녹음 중지" : "녹음 시작";
+    public bool IsQueueEmpty => Jobs.Count == 0;
+    public bool IsRunningJob => Jobs.Any(j => j.IsRunning);
+    public bool CanDownloadSelectedModel => !IsDownloading && !(AvailableModels.FirstOrDefault(m => m.FileName == SelectedModel)?.IsDownloaded ?? false);
+    public bool CanDeleteSelectedModel => !IsDownloading && !IsProcessing && File.Exists(Path.Combine(GetPrimaryModelsDirectory(), SelectedModel ?? string.Empty));
+    public bool HasFilteredSegments => FilteredSegments.Count > 0;
 
-    // UI의 리스트 뷰가 바인딩되는 컬렉션 (ReadOnly 같은 느낌으로 사용)
-    public ObservableCollection<JobViewModel> Jobs { get; } = new();
+    public double WindowWidth
+    {
+        get => m_windowWidth;
+        set => m_windowWidth = value;
+    }
+
+    public double WindowHeight
+    {
+        get => m_windowHeight;
+        set => m_windowHeight = value;
+    }
 
     public MainWindowViewModel()
     {
+        m_selectedLanguageOption = LanguageOptions[1]; // ko
+        m_selectedConflictPolicyOption = ConflictPolicyOptions[0]; // FailPreserveExisting
+
         AudioInputDevices.Add(new AudioInputDevice(null, "시스템 기본 마이크"));
         SelectedAudioInputDevice = AudioInputDevices[0];
-        string? ffmpegPath = InitializeFfmpegPath();
-        if (ffmpegPath is not null) m_microphoneRecorder = new FFmpegMicrophoneRecorder(ffmpegPath);
+
+        string? ffmpegPath = FfmpegLocator.ResolveAndConfigure();
+        if (ffmpegPath is not null)
+        {
+            m_microphoneRecorder = new FFmpegMicrophoneRecorder(ffmpegPath);
+        }
+
         InitializeModels();
+        LoadPersistedSettings();
         RefreshAvailableModels();
 
-        // 1. 큐 매니저 단일 생성 (SSOT)
-        m_queueManager = new JobQueueManager(GetOrCreateVideoToTextApp);
-
-        // 2. 단방향 이벤트 바인딩
+        m_queueManager = new JobQueueManagerCore(GetOrCreateVideoToTextApp);
         m_queueManager.JobAdded += OnJobAdded;
         m_queueManager.JobRemoved += OnJobRemoved;
         m_queueManager.JobUpdated += OnJobUpdated;
+        m_queueManager.JobsReordered += OnJobsReordered;
         m_queueManager.ProcessingStateChanged += OnProcessingStateChanged;
         m_queueManager.SegmentDetected += OnSegmentDetected;
 
-        // 3. 백그라운드 워커 즉시 구동 (작업이 없으면 무한 대기함)
-        // 실행이 끝날 일이 없으므로 discard
         _ = m_queueManager.StartBackgroundWorkerAsync();
+        m_isInitialized = true;
     }
 
-    private VideoToTextApp GetOrCreateVideoToTextApp(TranscriptionJobDTO job)
+    private void LoadPersistedSettings()
+    {
+        UserSettings settings = UserSettingsService.Load();
+        OutputPath = settings.OutputPath;
+        if (!string.IsNullOrWhiteSpace(settings.SelectedModel))
+        {
+            SelectedModel = settings.SelectedModel;
+        }
+
+        SelectedLanguageOption = LanguageOptions.FirstOrDefault(l =>
+            string.Equals(l.Code, settings.Language, StringComparison.OrdinalIgnoreCase)) ?? LanguageOptions[1];
+        TranslateToEnglish = settings.TranslateToEnglish;
+        ThreadCount = AvailableThreadCounts.Contains(settings.ThreadCount)
+            ? settings.ThreadCount
+            : Math.Clamp(Environment.ProcessorCount / 2, 1, Math.Max(1, Environment.ProcessorCount));
+        UseMetalGpu = settings.UseMetalGpu;
+        SelectedConflictPolicyOption = ConflictPolicyOptions.FirstOrDefault(c => c.Policy == settings.ConflictPolicy)
+            ?? ConflictPolicyOptions[0];
+        ExportSrt = settings.ExportSrt;
+        ExportTxt = settings.ExportTxt;
+        ExportVtt = settings.ExportVtt;
+        ExportJson = settings.ExportJson;
+        m_windowWidth = settings.WindowWidth >= 920 ? settings.WindowWidth : 1060;
+        m_windowHeight = settings.WindowHeight >= 680 ? settings.WindowHeight : 760;
+    }
+
+    private void SaveCurrentSettings()
+    {
+        if (!m_isInitialized) return;
+        try
+        {
+            UserSettingsService.Save(new UserSettings
+            {
+                OutputPath = OutputPath,
+                SelectedModel = SelectedModel,
+                Language = SelectedLanguageOption.Code,
+                TranslateToEnglish = TranslateToEnglish,
+                ThreadCount = ThreadCount,
+                UseMetalGpu = UseMetalGpu,
+                ConflictPolicy = SelectedConflictPolicyOption.Policy,
+                ExportSrt = ExportSrt,
+                ExportTxt = ExportTxt,
+                ExportVtt = ExportVtt,
+                ExportJson = ExportJson,
+                SelectedAudioInputDeviceName = SelectedAudioInputDevice?.Name ?? string.Empty,
+                WindowWidth = m_windowWidth,
+                WindowHeight = m_windowHeight
+            });
+        }
+        catch
+        {
+            // 설정 저장 실패는 앱 동작을 중단시키지 않습니다.
+        }
+    }
+
+    private VideoToTextAppCore GetOrCreateVideoToTextApp(TranscriptionJobDTO job)
     {
         string modelName = !string.IsNullOrEmpty(job.ModelName) ? job.ModelName : SelectedModel;
         string? modelPath = ResolveModelPath(modelName);
-        if (modelPath == null || !File.Exists(modelPath)) throw new FileNotFoundException("모델 파일이 없습니다: " + modelName);
+        if (modelPath == null || !File.Exists(modelPath))
+        {
+            throw new FileNotFoundException("모델 파일이 없습니다: " + modelName);
+        }
 
-        Environment.SetEnvironmentVariable("GGML_METAL", "0");
+        Environment.SetEnvironmentVariable("GGML_METAL", job.UseMetalGpu ? "1" : "0");
 
-        if (m_cachedSttService == null || m_cachedApp == null || m_lastModelPath != modelPath)
+        var exporters = BuildExportersForJob(job);
+        string cacheKey = $"{modelPath}|{job.Language}|{job.TranslateToEnglish}|{job.ThreadCount}|{job.UseMetalGpu}|{job.ExportSrt}|{job.ExportTxt}|{job.ExportVtt}|{job.ExportJson}";
+
+        if (m_cachedSttService == null || m_cachedApp == null || m_lastAppCacheKey != cacheKey)
         {
             m_cachedSttService?.Dispose();
-            m_cachedSttService = new WhisperTranscriptionService(modelPath);
+            m_cachedSttService = new WhisperTranscriptionService(
+                modelPath,
+                language: job.Language,
+                translateToEnglish: job.TranslateToEnglish,
+                threadCount: job.ThreadCount);
             var audioExtractor = new FFmpegAudioExtractor();
-            var exporters = new List<ISubtitleExportService> { new SrtSubtitleExporter(), new PlainTextExporter() };
-            m_cachedApp = new VideoToTextApp(audioExtractor, m_cachedSttService, exporters);
-            m_lastModelPath = modelPath;
+            m_cachedApp = new VideoToTextAppCore(audioExtractor, m_cachedSttService, exporters);
+            m_lastAppCacheKey = cacheKey;
         }
 
         return m_cachedApp;
     }
 
-    private string? InitializeFfmpegPath()
+    private static List<ISubtitleExportService> BuildExportersForJob(TranscriptionJobDTO job)
     {
-        string appDir = AppDomain.CurrentDomain.BaseDirectory;
-        string embeddedFfmpeg = Path.Combine(appDir, "ffmpeg");
-        string embeddedFfprobe = Path.Combine(appDir, "ffprobe");
+        var exporters = new List<ISubtitleExportService>();
+        if (job.ExportSrt) exporters.Add(new SrtSubtitleExporter());
+        if (job.ExportTxt) exporters.Add(new PlainTextExporter());
+        if (job.ExportVtt) exporters.Add(new VttSubtitleExporter());
+        if (job.ExportJson) exporters.Add(new JsonSubtitleExporter());
 
-        if (File.Exists(embeddedFfmpeg) && File.Exists(embeddedFfprobe))
+        if (exporters.Count == 0)
         {
-            FFmpeg.SetExecutablesPath(appDir);
-            return embeddedFfmpeg;
+            exporters.Add(new SrtSubtitleExporter());
+            exporters.Add(new PlainTextExporter());
         }
 
-        string homebrewPath = "/opt/homebrew/bin";
-        if (File.Exists(Path.Combine(homebrewPath, "ffmpeg")))
-        {
-            FFmpeg.SetExecutablesPath(homebrewPath);
-            return Path.Combine(homebrewPath, "ffmpeg");
-        }
-
-        string localBinPath = "/usr/local/bin";
-        if (File.Exists(Path.Combine(localBinPath, "ffmpeg")))
-        {
-            FFmpeg.SetExecutablesPath(localBinPath);
-            return Path.Combine(localBinPath, "ffmpeg");
-        }
-
-        return null;
+        return exporters;
     }
 
     private void InitializeModels()
     {
-        string[] modelNames = { "tiny", "base", "small", "medium", "large-v1", "large-v2", "large-v3", "large-v3-turbo" };
-        foreach (var name in modelNames)
+        foreach (var entry in ModelStorageService.Catalog)
         {
-            AvailableModels.Add(new ModelInfo { Name = name, FileName = $"ggml-{name}.bin" });
+            AvailableModels.Add(new ModelInfo
+            {
+                Name = entry.Name,
+                FileName = entry.FileName,
+                ApproxSizeText = entry.ApproxSizeText
+            });
         }
     }
 
@@ -280,7 +374,6 @@ public partial class MainWindowViewModel : ViewModelBase
             model.IsDownloaded = fullPath != null;
         }
 
-        // 기존 SelectedModel이 ResolveModelPath로 유효하면 유지
         bool isCurrentSelectedValid = !string.IsNullOrWhiteSpace(SelectedModel) && ResolveModelPath(SelectedModel, primaryDir, legacyDir) != null;
 
         if (isCurrentSelectedValid)
@@ -289,7 +382,6 @@ public partial class MainWindowViewModel : ViewModelBase
         }
         else
         {
-            // 초기 생성 시에만 선택값이 비어있거나 무효일 때 첫 다운로드 모델로 설정
             var firstDownloaded = AvailableModels.FirstOrDefault(m => m.IsDownloaded);
             if (firstDownloaded != null)
             {
@@ -305,25 +397,73 @@ public partial class MainWindowViewModel : ViewModelBase
                 Status = "사용 가능한 모델이 없습니다. [모델 다운로드] 버튼을 눌러주세요.";
             }
         }
-    }
 
-    private DateTime? m_queueStartTime;
+        OnPropertyChanged(nameof(CanDownloadSelectedModel));
+        OnPropertyChanged(nameof(CanDeleteSelectedModel));
+    }
 
     // --- 큐 매니저 이벤트 핸들러 (UI 동기화) ---
     private void OnJobAdded(TranscriptionJobDTO dto)
     {
-        global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => {
-            Jobs.Add(new JobViewModel(dto));
+        Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            var vm = new JobViewModel(dto);
+            Jobs.Add(vm);
+            if (SelectedJob == null)
+            {
+                SelectedJob = vm;
+            }
+            OnPropertyChanged(nameof(IsQueueEmpty));
+            OnPropertyChanged(nameof(IsRunningJob));
             RefreshOverallProgress();
         });
     }
 
     private void OnJobRemoved(TranscriptionJobDTO dto)
     {
-        global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => {
+        Dispatcher.UIThread.InvokeAsync(() =>
+        {
             var vm = Jobs.FirstOrDefault(j => j.Id == dto.Id);
-            if (vm != null) Jobs.Remove(vm);
+            if (vm != null)
+            {
+                bool wasSelected = ReferenceEquals(SelectedJob, vm);
+                Jobs.Remove(vm);
+                if (wasSelected)
+                {
+                    SelectedJob = Jobs.FirstOrDefault();
+                }
+            }
+            OnPropertyChanged(nameof(IsQueueEmpty));
+            OnPropertyChanged(nameof(IsRunningJob));
             RefreshOverallProgress();
+        });
+    }
+
+    private void OnJobsReordered()
+    {
+        Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            Guid? selectedId = SelectedJob?.Id;
+            var currentById = Jobs.ToDictionary(j => j.Id);
+            var orderedDtos = m_queueManager.Jobs;
+
+            Jobs.Clear();
+            foreach (var dto in orderedDtos)
+            {
+                if (currentById.TryGetValue(dto.Id, out var existingVm))
+                {
+                    Jobs.Add(existingVm);
+                }
+                else
+                {
+                    Jobs.Add(new JobViewModel(dto));
+                }
+            }
+
+            if (selectedId.HasValue)
+            {
+                SelectedJob = Jobs.FirstOrDefault(j => j.Id == selectedId.Value);
+            }
         });
     }
 
@@ -333,7 +473,7 @@ public partial class MainWindowViewModel : ViewModelBase
         {
             Logs.RemoveAt(0);
         }
-        Logs.Add(log);
+        Logs.Add($"[{DateTime.Now:HH:mm:ss}] {log}");
     }
 
     private void RefreshOverallProgress(TranscriptionJobDTO? runningDto = null, JobViewModel? runningVm = null)
@@ -344,9 +484,9 @@ public partial class MainWindowViewModel : ViewModelBase
             Status = "대기열이 비어 있습니다.";
             TotalProgress = 0;
             Progress = 0;
-            TotalProgressText = "";
-            CurrentJobProgressText = "";
-            EstimatedTimeRemaining = "";
+            TotalProgressText = string.Empty;
+            CurrentJobProgressText = string.Empty;
+            EstimatedTimeRemaining = string.Empty;
             m_queueStartTime = null;
             return;
         }
@@ -355,9 +495,9 @@ public partial class MainWindowViewModel : ViewModelBase
         int failedCount = Jobs.Count(j => j.IsFailed);
         int cancelledCount = Jobs.Count(j => j.IsCancelled);
         int processedCount = completedCount + failedCount + cancelledCount;
-        double currentJobProgUrl = runningVm != null && runningVm.IsRunning && runningDto != null ? runningDto.Progress : 0;
+        double currentJobProg = runningVm != null && runningVm.IsRunning && runningDto != null ? runningDto.Progress : 0;
 
-        TotalProgress = ((processedCount * 100.0) + currentJobProgUrl) / totalJobs;
+        TotalProgress = ((processedCount * 100.0) + currentJobProg) / totalJobs;
         TotalProgressText = $"완료: {completedCount}건, 실패: {failedCount}건, 취소: {cancelledCount}건 / 전체: {totalJobs}건 ({TotalProgress:F1}%)";
 
         if (runningDto != null && runningVm != null && runningDto.Status == JobStatus.Running)
@@ -369,18 +509,16 @@ public partial class MainWindowViewModel : ViewModelBase
             if (m_queueStartTime.HasValue)
             {
                 var elapsed = DateTime.Now - m_queueStartTime.Value;
-                // 현재까지 처리 완료된 파일의 소수점 반영 (예: 1.5개 완료)
-                double currentItemsProcessed = processedCount + (currentJobProgUrl / 100.0);
+                double currentItemsProcessed = processedCount + (currentJobProg / 100.0);
 
-                if (currentItemsProcessed > 0 && elapsed.TotalSeconds > 10) // 10초 이상 지나야 안정된 예측
+                if (currentItemsProcessed > 0 && elapsed.TotalSeconds > 10)
                 {
                     double avgSecondsPerItem = elapsed.TotalSeconds / currentItemsProcessed;
                     double remainingItems = totalJobs - currentItemsProcessed;
                     double remainingTotalSec = remainingItems * avgSecondsPerItem;
+                    double remainingCurrentItemSec = avgSecondsPerItem * (1.0 - (currentJobProg / 100.0));
 
-                    double remainingCurrentItemSec = avgSecondsPerItem * (1.0 - (currentJobProgUrl / 100.0));
-
-                    EstimatedTimeRemaining = $"시간: (전체 예상 {TimeSpan.FromSeconds(Math.Max(0, remainingTotalSec)):hh\\:mm\\:ss}) / (현재 예상 {TimeSpan.FromSeconds(Math.Max(0, remainingCurrentItemSec)):hh\\:mm\\:ss})";
+                    EstimatedTimeRemaining = $"전체 예상 {TimeSpan.FromSeconds(Math.Max(0, remainingTotalSec)):hh\\:mm\\:ss} · 현재 예상 {TimeSpan.FromSeconds(Math.Max(0, remainingCurrentItemSec)):hh\\:mm\\:ss}";
                 }
                 else
                 {
@@ -390,14 +528,9 @@ public partial class MainWindowViewModel : ViewModelBase
         }
         else if (processedCount == totalJobs)
         {
-            if (failedCount > 0 || cancelledCount > 0)
-            {
-                Status = $"작업 완료 (성공: {completedCount}건, 실패: {failedCount}건, 취소: {cancelledCount}건)";
-            }
-            else
-            {
-                Status = "모든 작업 완료!";
-            }
+            Status = (failedCount > 0 || cancelledCount > 0)
+                ? $"작업 완료 (성공: {completedCount}건, 실패: {failedCount}건, 취소: {cancelledCount}건)"
+                : "모든 작업 완료!";
             Progress = 100;
             TotalProgress = 100;
             CurrentJobProgressText = "100%";
@@ -408,11 +541,13 @@ public partial class MainWindowViewModel : ViewModelBase
 
     private void OnJobUpdated(TranscriptionJobDTO dto)
     {
-        global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => {
+        Dispatcher.UIThread.InvokeAsync(() =>
+        {
             var vm = Jobs.FirstOrDefault(j => j.Id == dto.Id);
             if (vm != null)
             {
                 vm.UpdateFromDto();
+                OnPropertyChanged(nameof(IsRunningJob));
                 RefreshOverallProgress(dto, vm);
             }
         });
@@ -420,8 +555,20 @@ public partial class MainWindowViewModel : ViewModelBase
 
     private void OnSegmentDetected(TranscriptionJobDTO job, TranscriptionResultDTO result)
     {
-        global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => {
-            // [00:12] 안녕하세요 형식으로 출력
+        Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            var vm = Jobs.FirstOrDefault(j => j.Id == job.Id);
+            if (vm != null)
+            {
+                var segVm = new TranscriptSegmentViewModel(result);
+                vm.Segments.Add(segVm);
+                if (ReferenceEquals(SelectedJob, vm) && MatchesTranscriptFilter(segVm))
+                {
+                    FilteredSegments.Add(segVm);
+                    OnPropertyChanged(nameof(HasFilteredSegments));
+                }
+            }
+
             string timestamp = result.Start.ToString(@"hh\:mm\:ss");
             AddLog($"[{timestamp}] {result.Text}");
         });
@@ -429,23 +576,112 @@ public partial class MainWindowViewModel : ViewModelBase
 
     private void OnProcessingStateChanged(bool isRunning)
     {
-        global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => {
+        Dispatcher.UIThread.InvokeAsync(() =>
+        {
             IsProcessing = isRunning;
+            OnPropertyChanged(nameof(CanDeleteSelectedModel));
+            OnPropertyChanged(nameof(IsRunningJob));
             if (isRunning)
             {
                 if (!m_queueStartTime.HasValue) m_queueStartTime = DateTime.Now;
-                AddLog("[시스템] 대기열 작업을 진행합니다.");
+                AddLog("대기열 작업을 진행합니다.");
             }
             else
             {
-                AddLog("[시스템] 대기열 작업이 일시정지되었습니다.");
+                AddLog("대기열 작업이 대기(일시정지) 상태입니다.");
             }
         });
     }
 
-    // --- 커맨드 ---
+    private bool MatchesTranscriptFilter(TranscriptSegmentViewModel segment)
+    {
+        if (string.IsNullOrWhiteSpace(TranscriptSearchQuery)) return true;
+        return segment.Text.Contains(TranscriptSearchQuery, StringComparison.OrdinalIgnoreCase);
+    }
 
-    // View(MainWindow.axaml.cs) 쪽에서 파일 선택 시 직접 이 메서드 호출
+    private void RefreshFilteredSegments()
+    {
+        FilteredSegments.Clear();
+        if (SelectedJob != null)
+        {
+            foreach (var segment in SelectedJob.Segments)
+            {
+                if (MatchesTranscriptFilter(segment))
+                {
+                    FilteredSegments.Add(segment);
+                }
+            }
+        }
+        OnPropertyChanged(nameof(HasFilteredSegments));
+    }
+
+    partial void OnSelectedJobChanged(JobViewModel? value) => RefreshFilteredSegments();
+    partial void OnTranscriptSearchQueryChanged(string value) => RefreshFilteredSegments();
+    partial void OnSelectedModelChanged(string value)
+    {
+        OnPropertyChanged(nameof(CanDownloadSelectedModel));
+        OnPropertyChanged(nameof(CanDeleteSelectedModel));
+        SaveCurrentSettings();
+    }
+    partial void OnIsDownloadingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanDownloadSelectedModel));
+        OnPropertyChanged(nameof(CanDeleteSelectedModel));
+    }
+    partial void OnOutputPathChanged(string value) => SaveCurrentSettings();
+    partial void OnSelectedLanguageOptionChanged(LanguageOption value) => SaveCurrentSettings();
+    partial void OnTranslateToEnglishChanged(bool value) => SaveCurrentSettings();
+    partial void OnThreadCountChanged(int value) => SaveCurrentSettings();
+    partial void OnUseMetalGpuChanged(bool value) => SaveCurrentSettings();
+    partial void OnSelectedConflictPolicyOptionChanged(ConflictPolicyOption value) => SaveCurrentSettings();
+    partial void OnExportSrtChanged(bool value) => SaveCurrentSettings();
+    partial void OnExportTxtChanged(bool value) => SaveCurrentSettings();
+    partial void OnExportVttChanged(bool value) => SaveCurrentSettings();
+    partial void OnExportJsonChanged(bool value) => SaveCurrentSettings();
+    partial void OnIsRecordingChanged(bool value) => OnPropertyChanged(nameof(RecordingButtonText));
+
+    public int AddPathsToQueue(IEnumerable<string> paths)
+    {
+        int addedCount = 0;
+        var expandedFiles = new List<string>();
+
+        foreach (string rawPath in paths)
+        {
+            if (string.IsNullOrWhiteSpace(rawPath)) continue;
+
+            if (Directory.Exists(rawPath))
+            {
+                foreach (string file in Directory.EnumerateFiles(rawPath, "*.*", SearchOption.AllDirectories))
+                {
+                    if (IsSupportedMediaPath(file))
+                    {
+                        expandedFiles.Add(file);
+                    }
+                }
+            }
+            else if (File.Exists(rawPath))
+            {
+                expandedFiles.Add(rawPath);
+            }
+        }
+
+        foreach (string filePath in expandedFiles.Distinct(StringComparer.Ordinal))
+        {
+            int beforeCount = m_queueManager.Jobs.Count;
+            AddFileToQueue(filePath);
+            if (m_queueManager.Jobs.Count > beforeCount)
+            {
+                addedCount++;
+            }
+        }
+
+        if (addedCount > 0)
+        {
+            Status = $"{addedCount}개의 파일이 대기열에 추가되었습니다.";
+        }
+        return addedCount;
+    }
+
     public void AddFileToQueue(string path)
     {
         if (!IsSupportedMediaPath(path))
@@ -454,14 +690,23 @@ public partial class MainWindowViewModel : ViewModelBase
             return;
         }
 
-        // 중복 체크 및 큐 등록
         if (m_queueManager.Jobs.Any(j => j.VideoPath == path)) return;
 
+        bool anyExport = ExportSrt || ExportTxt || ExportVtt || ExportJson;
         var jobDto = new TranscriptionJobDTO
         {
             VideoPath = path,
             OutputPath = OutputPath,
             ModelName = SelectedModel,
+            Language = SelectedLanguageOption.Code,
+            TranslateToEnglish = TranslateToEnglish,
+            ThreadCount = ThreadCount,
+            UseMetalGpu = UseMetalGpu,
+            ConflictPolicy = SelectedConflictPolicyOption.Policy,
+            ExportSrt = anyExport ? ExportSrt : true,
+            ExportTxt = anyExport ? ExportTxt : true,
+            ExportVtt = ExportVtt,
+            ExportJson = ExportJson,
             StatusMessage = "대기열 추가됨"
         };
         m_queueManager.AddJob(jobDto);
@@ -515,19 +760,26 @@ public partial class MainWindowViewModel : ViewModelBase
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(OutputPath) || !Directory.Exists(OutputPath))
+        string recordingDir = OutputPath;
+        if (string.IsNullOrWhiteSpace(recordingDir))
         {
-            Status = "[녹음 오류] 녹음 저장 폴더를 먼저 선택해주세요.";
+            recordingDir = UserSettingsService.GetDefaultRecordingDirectory();
+            Directory.CreateDirectory(recordingDir);
+        }
+        else if (!Directory.Exists(recordingDir))
+        {
+            Status = "[녹음 오류] 녹음 저장 폴더가 존재하지 않습니다.";
             return;
         }
 
         try
         {
-            await m_microphoneRecorder.StartAsync(SelectedAudioInputDevice ?? AudioInputDevices[0], OutputPath);
+            await m_microphoneRecorder.StartAsync(SelectedAudioInputDevice ?? AudioInputDevices[0], recordingDir);
             m_recordingStartedAt = DateTime.Now;
             RecordingElapsed = "00:00:00";
             IsRecording = true;
             StartRecordingTimer();
+            Status = $"녹음 중... (저장 위치: {recordingDir})";
         }
         catch (Exception exception)
         {
@@ -535,15 +787,29 @@ public partial class MainWindowViewModel : ViewModelBase
         }
     }
 
-    internal async Task StopRecordingForShutdownAsync()
+    internal Task StopRecordingForShutdownAsync() => ShutdownAsync();
+
+    public async Task ShutdownAsync()
     {
         if (IsRecording) await StopRecordingAsync();
         m_recordingTimer?.Stop();
+
+        m_downloadCts?.Cancel();
+        m_downloadCts?.Dispose();
+        m_downloadCts = null;
+
         if (m_microphoneRecorder is not null)
         {
             await m_microphoneRecorder.DisposeAsync();
             m_microphoneRecorder = null;
         }
+
+        m_queueManager.StopProcessing();
+        m_cachedSttService?.Dispose();
+        m_cachedSttService = null;
+        m_cachedApp = null;
+
+        SaveCurrentSettings();
     }
 
     private async Task StopRecordingAsync()
@@ -585,11 +851,6 @@ public partial class MainWindowViewModel : ViewModelBase
         RecordingElapsed = (DateTime.Now - m_recordingStartedAt).ToString(@"hh\:mm\:ss");
     }
 
-    partial void OnIsRecordingChanged(bool value)
-    {
-        OnPropertyChanged(nameof(RecordingButtonText));
-    }
-
     [RelayCommand]
     private void RemoveJob(JobViewModel? job)
     {
@@ -600,33 +861,93 @@ public partial class MainWindowViewModel : ViewModelBase
     }
 
     [RelayCommand]
+    private void RetryJob(JobViewModel? job)
+    {
+        if (job == null) return;
+        if (m_queueManager.RetryJob(job.Id))
+        {
+            job.Segments.Clear();
+            if (ReferenceEquals(SelectedJob, job))
+            {
+                RefreshFilteredSegments();
+            }
+            AddLog($"작업 재시도 대기열 등록: {job.FileName}");
+        }
+    }
+
+    [RelayCommand]
+    private void MoveJobUp(JobViewModel? job)
+    {
+        if (job != null) m_queueManager.MoveJob(job.Id, -1);
+    }
+
+    [RelayCommand]
+    private void MoveJobDown(JobViewModel? job)
+    {
+        if (job != null) m_queueManager.MoveJob(job.Id, 1);
+    }
+
+    [RelayCommand]
+    private void OpenJobOutput(JobViewModel? job)
+    {
+        if (job == null) return;
+
+        try
+        {
+            string? firstFile = job.ExportedFiles.FirstOrDefault(File.Exists);
+            if (firstFile != null)
+            {
+                Process.Start(new ProcessStartInfo("open") { ArgumentList = { "-R", firstFile }, UseShellExecute = false });
+                return;
+            }
+
+            string targetDir = !string.IsNullOrWhiteSpace(job.OutputPath) && Directory.Exists(job.OutputPath)
+                ? job.OutputPath
+                : Path.GetDirectoryName(job.FullPath) ?? string.Empty;
+
+            if (Directory.Exists(targetDir))
+            {
+                Process.Start(new ProcessStartInfo("open") { ArgumentList = { targetDir }, UseShellExecute = false });
+            }
+        }
+        catch (Exception ex)
+        {
+            Status = $"폴더 열기 실패: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
     private void ClearJobs()
     {
         m_queueManager.ClearJobs();
-        // 큐 매니저의 JobRemoved 이벤트를 통해 비-Running 작업들만 UI Jobs에서 동기화되어 제거됨
+    }
+
+    [RelayCommand]
+    private void CancelCurrentJob()
+    {
+        m_queueManager.CancelCurrentJob();
+        AddLog("현재 실행 중인 작업 취소를 요청했습니다.");
     }
 
     [RelayCommand]
     private void StopTranscription()
     {
-        // 진행을 잠시 멈춤 (Pause)
         m_queueManager.PauseProcessing();
     }
 
     [RelayCommand]
     private void StartTranscription()
     {
-        // 이미 앱 시작부터 돌아가고 있으므로 단순히 Resume 해줌
         if (Jobs.Count == 0)
         {
             Status = "대기열이 비어 있습니다. 영상을 추가해주세요.";
             return;
         }
 
-        string? modelPath = ResolveModelPath(SelectedModel);
-        if (modelPath == null || !File.Exists(modelPath))
+        string? validationError = ValidatePendingJobModels(m_queueManager.Jobs, fileName => ResolveModelPath(fileName));
+        if (validationError != null)
         {
-            Status = "오류: 모델 파일을 찾을 수 없습니다.";
+            Status = validationError;
             return;
         }
 
@@ -638,6 +959,11 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         var model = AvailableModels.FirstOrDefault(m => m.FileName == (fileName ?? SelectedModel));
         if (model == null) return;
+
+        m_downloadCts?.Cancel();
+        m_downloadCts?.Dispose();
+        m_downloadCts = new CancellationTokenSource();
+        CancellationToken token = m_downloadCts.Token;
 
         IsDownloading = true;
         DownloadProgress = 0;
@@ -651,10 +977,14 @@ public partial class MainWindowViewModel : ViewModelBase
             var progress = new Progress<double>(p => DownloadProgress = p);
 
             using var client = new HttpClient();
-            await DownloadModelFileAsync(client, url, destinationPath, progress);
+            await DownloadModelFileAsync(client, url, destinationPath, progress, token);
 
             Status = $"{model.Name} 다운로드 완료!";
             RefreshAvailableModels();
+        }
+        catch (OperationCanceledException)
+        {
+            Status = $"{model.Name} 다운로드가 취소되었습니다.";
         }
         catch (Exception ex)
         {
@@ -663,7 +993,58 @@ public partial class MainWindowViewModel : ViewModelBase
         finally
         {
             IsDownloading = false;
+            m_downloadCts?.Dispose();
+            m_downloadCts = null;
         }
+    }
+
+    [RelayCommand]
+    private void CancelDownload()
+    {
+        m_downloadCts?.Cancel();
+    }
+
+    [RelayCommand]
+    private void DeleteSelectedModel()
+    {
+        if (string.IsNullOrWhiteSpace(SelectedModel)) return;
+        if (ModelStorageService.DeletePrimaryModel(SelectedModel))
+        {
+            Status = $"모델 삭제됨: {SelectedModel}";
+            RefreshAvailableModels();
+        }
+        else
+        {
+            Status = "사용자 모델 폴더에서 삭제할 파일이 없습니다.";
+        }
+    }
+
+    [RelayCommand]
+    private async Task CopyJobTranscriptTextAsync()
+    {
+        if (SelectedJob == null || SelectedJob.Segments.Count == 0)
+        {
+            Status = "복사할 전사 결과가 없습니다.";
+            return;
+        }
+
+        string text = string.Join(Environment.NewLine, SelectedJob.Segments.Select(s => s.Text));
+        await CopyToClipboardAsync(text);
+        Status = "전사 텍스트가 클립보드에 복사되었습니다.";
+    }
+
+    [RelayCommand]
+    private async Task CopyJobTranscriptSrtAsync()
+    {
+        if (SelectedJob == null || SelectedJob.Segments.Count == 0)
+        {
+            Status = "복사할 전사 결과가 없습니다.";
+            return;
+        }
+
+        string srt = string.Join(Environment.NewLine, SelectedJob.Segments.Select((s, i) => s.ToSrtBlock(i + 1)));
+        await CopyToClipboardAsync(srt);
+        Status = "SRT 형식 자막이 클립보드에 복사되었습니다.";
     }
 
     [RelayCommand]
@@ -680,6 +1061,12 @@ public partial class MainWindowViewModel : ViewModelBase
         if (string.IsNullOrEmpty(SelectedLog)) return;
         await CopyToClipboardAsync(SelectedLog);
         Status = "선택한 로그가 클립보드에 복사되었습니다.";
+    }
+
+    [RelayCommand]
+    private void ClearLogs()
+    {
+        Logs.Clear();
     }
 
     private async Task CopyToClipboardAsync(string text)
@@ -704,10 +1091,16 @@ public partial class ModelInfo : ObservableObject
     private string m_fileName = string.Empty;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayName))]
+    private string m_approxSizeText = string.Empty;
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusText))]
     [NotifyPropertyChangedFor(nameof(DisplayName))]
-    private bool m_isDownloaded = false;
+    private bool m_isDownloaded;
 
     public string StatusText => IsDownloaded ? "[다운로드됨]" : "[미다운로드]";
-    public string DisplayName => $"{Name} {StatusText}";
+    public string DisplayName => string.IsNullOrEmpty(ApproxSizeText)
+        ? $"{Name} {StatusText}"
+        : $"{Name} ({ApproxSizeText}) {StatusText}";
 }

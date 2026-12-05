@@ -3,18 +3,49 @@
         xmlns:vm="using:VideoToText.Avalonia.ViewModels"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" d:DesignWidth="700" d:DesignHeight="600"
+        mc:Ignorable="d"
+        d:DesignWidth="1060" d:DesignHeight="760"
+        Width="1060" Height="760"
+        MinWidth="920" MinHeight="680"
         x:Class="VideoToText.Avalonia.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="비디오 텍스터 - Whisper Converter"
         Background="#1E1E1E"
         TransparencyLevelHint="AcrylicBlur"
         ExtendClientAreaToDecorationsHint="True"
+        DragDrop.AllowDrop="True"
         Closing="OnWindowClosing">
 
     <Design.DataContext>
         <vm:MainWindowViewModel/>
     </Design.DataContext>
+
+    <Window.Styles>
+        <Style Selector="ListBox.compact ListBoxItem">
+            <Setter Property="Padding" Value="4,3"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        </Style>
+        <Style Selector="TabControl.compact TabItem">
+            <Setter Property="MinHeight" Value="32"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style Selector="Button.toolbar">
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="ComboBox.toolbar">
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="TextBox.toolbar">
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+    </Window.Styles>
 
     <Panel>
         <ExperimentalAcrylicBorder IsHitTestVisible="False">
@@ -22,170 +53,376 @@
                 <ExperimentalAcrylicMaterial
                     BackgroundSource="Digger"
                     TintColor="Black"
-                    TintOpacity="0.8"
-                    MaterialOpacity="0.6" />
+                    TintOpacity="0.82"
+                    MaterialOpacity="0.65" />
             </ExperimentalAcrylicBorder.Material>
         </ExperimentalAcrylicBorder>
 
-        <Grid RowDefinitions="Auto, *, Auto" Margin="30">
-            <StackPanel Grid.Row="0" Margin="0,0,0,20">
-                <TextBlock Text="비디오 텍스터"
-                           FontSize="24" FontWeight="Bold"
-                           Foreground="{StaticResource SystemAccentBrush}"
-                           LetterSpacing="2"/>
-                <StackPanel Orientation="Horizontal" Spacing="10">
-                    <TextBlock Text="Powered by Whisper.net"
-                               FontSize="12" Opacity="0.5" />
-                    <TextBlock Text=" | " FontSize="12" Opacity="0.3"/>
-                    <TextBlock Text="made by woodenshield"
-                               FontSize="12" Opacity="0.8"
-                               Foreground="{StaticResource SystemAccentBrush}"/>
+        <Grid RowDefinitions="Auto, Auto, Auto, *, Auto" Margin="24,42,24,20">
+            <!-- 0. 헤더 -->
+            <Grid Grid.Row="0" ColumnDefinitions="*, Auto">
+                <StackPanel>
+                    <TextBlock Text="비디오 텍스터"
+                               FontSize="22" FontWeight="Bold"
+                               Foreground="{StaticResource SystemAccentBrush}"
+                               LetterSpacing="1.5"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
+                        <TextBlock Text="Powered by Whisper.net" FontSize="11" Opacity="0.55" />
+                        <TextBlock Text="|" FontSize="11" Opacity="0.3"/>
+                        <TextBlock Text="made by woodenshield" FontSize="11" Opacity="0.8" Foreground="{StaticResource SystemAccentBrush}"/>
+                    </StackPanel>
                 </StackPanel>
-            </StackPanel>
-
-            <Grid Grid.Row="1" RowDefinitions="Auto, Auto, *, Auto" ColumnDefinitions="*, Auto">
-
-                <StackPanel Grid.Row="0" Grid.ColumnSpan="2" Margin="0,0,0,10">
-                    <TextBlock Text="미디어 작업 대기열" FontSize="10" FontWeight="Bold" Margin="0,0,0,5" Opacity="0.7"/>
-                    <Grid ColumnDefinitions="*, Auto, Auto">
-                        <Button Content="영상·녹음 파일 추가..."
-                                Click="OnBrowseClick"
-                                Padding="15,8"
-                                Background="{StaticResource SystemAccentBrush}"
-                                Foreground="Black" FontWeight="Bold"/>
-                        <Button Grid.Column="1" Content="대기열 비우기"
-                                Command="{Binding ClearJobsCommand}"
-                                Margin="10,0,0,0"
-                                Background="#444444"
-                                Foreground="White" FontSize="11"/>
-                    </Grid>
-                    <Grid ColumnDefinitions="*, Auto, Auto, Auto" Margin="0,8,0,0">
-                        <ComboBox ItemsSource="{Binding AudioInputDevices}"
-                                  SelectedItem="{Binding SelectedAudioInputDevice}"
-                                  IsEnabled="{Binding !IsRecording}" />
-                        <Button Grid.Column="1" Content="장치 새로고침"
-                                Command="{Binding RefreshAudioInputDevicesCommand}"
-                                IsEnabled="{Binding !IsRecording}" Margin="5,0" />
-                        <TextBlock Grid.Column="2" Text="{Binding RecordingElapsed}"
-                                   VerticalAlignment="Center" Margin="10,0" />
-                        <Button Grid.Column="3" Content="{Binding RecordingButtonText}"
-                                Command="{Binding ToggleRecordingCommand}"
-                                Background="#D13A55" Foreground="White" />
-                    </Grid>
-                </StackPanel>
-
-                <Border Grid.Row="2" Grid.ColumnSpan="2" Background="#151515" CornerRadius="8" Padding="1" Margin="0,10">
-                    <ListBox ItemsSource="{Binding Jobs}"
-                             Background="Transparent" BorderThickness="0"
-                             ScrollViewer.VerticalScrollBarVisibility="Auto">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <Border BorderBrush="#222222" BorderThickness="0,0,0,1" Padding="5,8">
-                                    <Grid ColumnDefinitions="*, 140, 110">
-                                        <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding StatusMessage}" FontSize="10" Opacity="0.6"/>
-                                        </StackPanel>
-
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0">
-                                            <ProgressBar Height="4" Minimum="0" Maximum="100" Value="{Binding Progress}"
-                                                         Foreground="{StaticResource SystemAccentBrush}" Background="#333333" CornerRadius="2"/>
-                                            <TextBlock Text="{Binding Progress, StringFormat={}{0:F1}%}" FontSize="9" HorizontalAlignment="Right" Opacity="0.8" Margin="0,2,0,0"/>
-                                        </StackPanel>
-
-                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                            <Button Content="✕"
-                                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RemoveJobCommand}"
-                                                    CommandParameter="{Binding}"
-                                                    Background="Transparent" Foreground="#FF4B4B" Padding="5"/>
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
+                <Border Grid.Column="1" Background="#252525" CornerRadius="6" Padding="10,6" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Jobs.Count, StringFormat='대기열 {0}건'}" FontSize="11" Opacity="0.85" FontWeight="SemiBold"/>
                 </Border>
+            </Grid>
 
-                <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="*, Auto" Margin="0,10">
-                    <StackPanel>
-                        <TextBlock Text="출력 및 모델 설정 (대기열 등록 시점의 설정으로 확정)" FontSize="10" FontWeight="Bold" Margin="0,0,0,5" Opacity="0.7"/>
-                        <Grid ColumnDefinitions="*, Auto, Auto, Auto">
-                            <TextBox Text="{Binding OutputPath}"
-                                     IsEnabled="{Binding !IsRecording}"
-                                     Watermark="저장 경로 (기본: 원본 파일 위치)"
-                                     Padding="8"
-                                     Background="#2D2D2D" BorderThickness="0" FontSize="11"
-                                     HorizontalAlignment="Stretch"/>
-                            <Button Grid.Column="1" Content="변경" Click="OnBrowseOutputClick" IsEnabled="{Binding !IsRecording}" Margin="5,0" FontSize="11"/>
+            <!-- 1. 미디어 추가 & 마이크 녹음 바 -->
+            <Border Grid.Row="1" Background="#202020" BorderBrush="#2D2D2D" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,12,0,0">
+                <StackPanel Spacing="8">
+                    <Grid ColumnDefinitions="Auto, *, Auto">
+                        <Button Classes="toolbar"
+                                Content="+ 영상·녹음 파일 추가..."
+                                Click="OnBrowseClick"
+                                Padding="14,0"
+                                Background="{StaticResource SystemAccentBrush}"
+                                Foreground="Black" FontWeight="Bold" FontSize="12"/>
+                        <TextBlock Grid.Column="1"
+                                   Text="파일/폴더를 창으로 드래그하여 일괄 추가"
+                                   FontSize="11" Opacity="0.55" VerticalAlignment="Center" Margin="12,0"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <Button Grid.Column="2" Classes="toolbar"
+                                Content="대기열 비우기"
+                                Command="{Binding ClearJobsCommand}"
+                                Background="#3A3A3A" Foreground="White" FontSize="11" Padding="12,0"/>
+                    </Grid>
 
-                            <ComboBox Grid.Column="2" ItemsSource="{Binding AvailableModels}"
-                                      SelectedValue="{Binding SelectedModel}"
-                                      SelectedValueBinding="{Binding FileName}"
-                                      Width="160" Background="#2D2D2D" BorderThickness="0" FontSize="11">
+                    <Grid ColumnDefinitions="*, Auto, Auto, Auto, Auto">
+                        <ComboBox Classes="toolbar"
+                                  ItemsSource="{Binding AudioInputDevices}"
+                                  SelectedItem="{Binding SelectedAudioInputDevice}"
+                                  IsEnabled="{Binding !IsRecording}"
+                                  HorizontalAlignment="Stretch" FontSize="11"/>
+                        <Button Grid.Column="1" Classes="toolbar"
+                                Content="장치 새로고침"
+                                Command="{Binding RefreshAudioInputDevicesCommand}"
+                                IsEnabled="{Binding !IsRecording}"
+                                Margin="8,0,0,0" Padding="10,0" FontSize="11"/>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center"
+                                    IsVisible="{Binding IsRecording}" Margin="12,0,0,0">
+                            <TextBlock Text="● REC" Foreground="#FF4B4B" FontWeight="Bold" FontSize="11" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock Grid.Column="3" Text="{Binding RecordingElapsed}"
+                                   VerticalAlignment="Center" Margin="12,0" FontFamily="Consolas, monospace" FontSize="12"/>
+                        <Button Grid.Column="4" Classes="toolbar"
+                                Content="{Binding RecordingButtonText}"
+                                Command="{Binding ToggleRecordingCommand}"
+                                Background="#D13A55" Foreground="White" FontWeight="SemiBold" FontSize="11" Padding="14,0"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- 2. 출력·모델·인식 옵션 카드 -->
+            <Border Grid.Row="2" Background="#202020" BorderBrush="#2D2D2D" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,10,0,0">
+                <StackPanel Spacing="8">
+                    <!-- 출력 경로 & 모델 -->
+                    <Grid ColumnDefinitions="*, Auto, 260, Auto, Auto, Auto">
+                        <TextBox Classes="toolbar"
+                                 Text="{Binding OutputPath}"
+                                 IsEnabled="{Binding !IsRecording}"
+                                 Watermark="저장 폴더 (비워두면 원본 위치 사용)"
+                                 Padding="8,0" Background="#2B2B2B" BorderThickness="0" FontSize="11"/>
+                        <Button Grid.Column="1" Classes="toolbar"
+                                Content="변경" Click="OnBrowseOutputClick"
+                                IsEnabled="{Binding !IsRecording}" Margin="6,0" Padding="10,0" FontSize="11"/>
+
+                        <ComboBox Grid.Column="2" Classes="toolbar"
+                                  ItemsSource="{Binding AvailableModels}"
+                                  SelectedValue="{Binding SelectedModel}"
+                                  SelectedValueBinding="{Binding FileName}"
+                                  HorizontalAlignment="Stretch" Background="#2B2B2B" BorderThickness="0" FontSize="11">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ModelInfo">
+                                    <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"/>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+
+                        <Button Grid.Column="3" Classes="toolbar"
+                                Content="다운로드"
+                                Command="{Binding DownloadModelCommand}"
+                                IsEnabled="{Binding CanDownloadSelectedModel}"
+                                Margin="6,0,0,0" Padding="12,0" FontSize="11"
+                                Background="{StaticResource SystemAccentBrush}" Foreground="Black" FontWeight="SemiBold"/>
+                        <Button Grid.Column="4" Classes="toolbar"
+                                Content="취소"
+                                Command="{Binding CancelDownloadCommand}"
+                                IsVisible="{Binding IsDownloading}"
+                                Margin="6,0,0,0" Padding="10,0" FontSize="11" Background="#FF4B4B" Foreground="White"/>
+                        <Button Grid.Column="5" Classes="toolbar"
+                                Content="삭제"
+                                Command="{Binding DeleteSelectedModelCommand}"
+                                IsEnabled="{Binding CanDeleteSelectedModel}"
+                                Margin="6,0,0,0" Padding="10,0" FontSize="11" Background="#3A3A3A" Foreground="White"/>
+                    </Grid>
+
+                    <!-- 모델 다운로드 진행바 -->
+                    <StackPanel IsVisible="{Binding IsDownloading}" Spacing="4">
+                        <Grid ColumnDefinitions="*, Auto">
+                            <TextBlock Text="모델 파일 다운로드 중..." FontSize="10" Opacity="0.8"/>
+                            <TextBlock Grid.Column="1" Text="{Binding DownloadProgress, StringFormat={}{0:F1}%}" FontSize="10" Opacity="0.8"/>
+                        </Grid>
+                        <ProgressBar Height="4" Minimum="0" Maximum="100"
+                                     Value="{Binding DownloadProgress}"
+                                     Foreground="#FF00D2" Background="#333333"/>
+                    </StackPanel>
+
+                    <!-- 옵션 Row A: 언어 · 번역 · 충돌 정책 · 스레드 · Metal -->
+                    <StackPanel Orientation="Horizontal" Spacing="14">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <TextBlock Text="언어:" FontSize="11" Opacity="0.75" VerticalAlignment="Center"/>
+                            <ComboBox Classes="toolbar"
+                                      ItemsSource="{Binding LanguageOptions}"
+                                      SelectedItem="{Binding SelectedLanguageOption}"
+                                      Width="135" FontSize="11" Background="#2B2B2B" BorderThickness="0">
                                 <ComboBox.ItemTemplate>
-                                    <DataTemplate>
+                                    <DataTemplate x:DataType="vm:LanguageOption">
                                         <TextBlock Text="{Binding DisplayName}"/>
                                     </DataTemplate>
                                 </ComboBox.ItemTemplate>
                             </ComboBox>
+                            <CheckBox Content="영어 번역" IsChecked="{Binding TranslateToEnglish}" FontSize="11" VerticalAlignment="Center"/>
+                        </StackPanel>
 
-                            <Button Grid.Column="3" Content="모델 다운로드"
-                                    Command="{Binding DownloadModelCommand}"
-                                    IsEnabled="{Binding !IsDownloading}"
-                                    Margin="5,0,0,0" FontSize="11"
-                                    Background="{StaticResource SystemAccentBrush}" Foreground="Black"/>
-                        </Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <TextBlock Text="충돌:" FontSize="11" Opacity="0.75" VerticalAlignment="Center"/>
+                            <ComboBox Classes="toolbar"
+                                      ItemsSource="{Binding ConflictPolicyOptions}"
+                                      SelectedItem="{Binding SelectedConflictPolicyOption}"
+                                      Width="160" FontSize="11" Background="#2B2B2B" BorderThickness="0">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:ConflictPolicyOption">
+                                        <TextBlock Text="{Binding DisplayName}"/>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </StackPanel>
 
-                        <!-- 모델 다운로드 진행바 -->
-                        <StackPanel IsVisible="{Binding IsDownloading}" Margin="0,10,0,0">
-                            <TextBlock Text="모델 파일 다운로드 중..." FontSize="10" Opacity="0.8"/>
-                            <ProgressBar Height="4" Minimum="0" Maximum="100"
-                                         Value="{Binding DownloadProgress}"
-                                         Foreground="#FF00D2" Background="#333333" Margin="0,5"/>
-                            <TextBlock Text="{Binding DownloadProgress, StringFormat={}{0:F1}%}"
-                                       FontSize="9" HorizontalAlignment="Right" Opacity="0.8"/>
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <TextBlock Text="스레드:" FontSize="11" Opacity="0.75" VerticalAlignment="Center"/>
+                            <ComboBox Classes="toolbar"
+                                      ItemsSource="{Binding AvailableThreadCounts}"
+                                      SelectedItem="{Binding ThreadCount}"
+                                      Width="64" FontSize="11" Background="#2B2B2B" BorderThickness="0"/>
+                            <CheckBox Content="Metal GPU (실험적)" IsChecked="{Binding UseMetalGpu}" FontSize="11" VerticalAlignment="Center"/>
                         </StackPanel>
                     </StackPanel>
-                </Grid>
 
-                <Grid Grid.Row="3" Grid.ColumnSpan="2" RowDefinitions="Auto, *">
-                    <Grid Grid.Row="0" ColumnDefinitions="*, Auto" Margin="0,10,0,5">
-                        <TextBlock Text="통합 로그" FontSize="10" FontWeight="Bold" Opacity="0.7" VerticalAlignment="Center"/>
-                        <Button Grid.Column="1" Content="로그 복사" Command="{Binding CopyLogsCommand}" FontSize="10" Padding="8,2"/>
+                    <!-- 옵션 Row B: 출력 포맷 & 안내 -->
+                    <Grid ColumnDefinitions="Auto, *">
+                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                            <TextBlock Text="출력 포맷:" FontSize="11" Opacity="0.75" VerticalAlignment="Center"/>
+                            <CheckBox Content="SRT" IsChecked="{Binding ExportSrt}" FontSize="11"/>
+                            <CheckBox Content="TXT" IsChecked="{Binding ExportTxt}" FontSize="11"/>
+                            <CheckBox Content="VTT" IsChecked="{Binding ExportVtt}" FontSize="11"/>
+                            <CheckBox Content="JSON" IsChecked="{Binding ExportJson}" FontSize="11"/>
+                        </StackPanel>
+                        <TextBlock Grid.Column="1" Text="대기열 등록 시점 설정으로 확정"
+                                   FontSize="10" Opacity="0.5" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                     </Grid>
-                    <Border Grid.Row="1" Height="120" Background="#111111" CornerRadius="8">
-                        <ListBox ItemsSource="{Binding Logs}" Background="Transparent">
+                </StackPanel>
+            </Border>
+
+            <!-- 3. 메인 작업 영역: 좌(대기열) + 우(미리보기/로그) -->
+            <Grid Grid.Row="3" Margin="0,10,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.15*" MinWidth="380"/>
+                    <ColumnDefinition Width="6"/>
+                    <ColumnDefinition Width="1*" MinWidth="320"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- 대기열 패널 -->
+                <Border Grid.Column="0" Background="#161616" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="8" Padding="6">
+                    <Panel>
+                        <TextBlock Text="대기열이 비어 있습니다.&#x0a;상단 버튼을 누르거나 파일/폴더를 드래그하세요."
+                                   IsVisible="{Binding IsQueueEmpty}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   TextAlignment="Center" Opacity="0.45" FontSize="12"/>
+                        <ListBox Classes="compact"
+                                 ItemsSource="{Binding Jobs}"
+                                 SelectedItem="{Binding SelectedJob}"
+                                 Background="Transparent" BorderThickness="0"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto">
                             <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding}" FontSize="10" Foreground="#00FFD2" FontFamily="Consolas, monospace"/>
+                                <DataTemplate x:DataType="vm:JobViewModel">
+                                    <Border BorderBrush="#252525" BorderThickness="0,0,0,1" Padding="6,7">
+                                        <Grid RowDefinitions="Auto, Auto">
+                                            <!-- Row 0: 배지 + 파일명(잘림) + 액션 버튼 -->
+                                            <Grid Grid.Row="0" ColumnDefinitions="Auto, *, Auto">
+                                                <Border Grid.Column="0" Background="{Binding StatusBadgeColor}" CornerRadius="4" Padding="6,2" Margin="0,0,8,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding StatusBadgeText}" FontSize="9" FontWeight="Bold" Foreground="White"/>
+                                                </Border>
+
+                                                <TextBlock Grid.Column="1" Text="{Binding FileName}"
+                                                           FontWeight="SemiBold" FontSize="12"
+                                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center" Margin="8,0,0,0">
+                                                    <Button Content="↑" FontSize="10" Padding="5,2" Background="#2E2E2E"
+                                                            IsEnabled="{Binding CanMove}"
+                                                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).MoveJobUpCommand}"
+                                                            CommandParameter="{Binding}"/>
+                                                    <Button Content="↓" FontSize="10" Padding="5,2" Background="#2E2E2E"
+                                                            IsEnabled="{Binding CanMove}"
+                                                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).MoveJobDownCommand}"
+                                                            CommandParameter="{Binding}"/>
+                                                    <Button Content="재시도" FontSize="10" Padding="6,2" Background="#3B5998" Foreground="White"
+                                                            IsVisible="{Binding CanRetry}"
+                                                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RetryJobCommand}"
+                                                            CommandParameter="{Binding}"/>
+                                                    <Button Content="열기" FontSize="10" Padding="6,2" Background="#2E7D32" Foreground="White"
+                                                            IsVisible="{Binding IsCompleted}"
+                                                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenJobOutputCommand}"
+                                                            CommandParameter="{Binding}"/>
+                                                    <Button Content="취소" FontSize="10" Padding="6,2" Background="#C62828" Foreground="White"
+                                                            IsVisible="{Binding IsRunning}"
+                                                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CancelCurrentJobCommand}"/>
+                                                    <Button Content="✕" FontSize="10" Padding="5,2" Background="Transparent" Foreground="#FF4B4B"
+                                                            IsEnabled="{Binding CanRemove}"
+                                                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).RemoveJobCommand}"
+                                                            CommandParameter="{Binding}"/>
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <!-- Row 1: 옵션/상태 요약 + 진행바 -->
+                                            <Grid Grid.Row="1" ColumnDefinitions="*, 115" Margin="0,5,0,0">
+                                                <StackPanel Grid.Column="0" Spacing="1">
+                                                    <TextBlock Text="{Binding OptionsSummary}" FontSize="10" Opacity="0.6" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding StatusMessage}" FontSize="10" Opacity="0.7" TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
+                                                    <ProgressBar Height="4" Minimum="0" Maximum="100" Value="{Binding Progress}"
+                                                                 Foreground="{StaticResource SystemAccentBrush}" Background="#333333" CornerRadius="2"/>
+                                                    <TextBlock Text="{Binding Progress, StringFormat={}{0:F1}%}" FontSize="9" HorizontalAlignment="Right" Opacity="0.8" Margin="0,2,0,0"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Grid>
+                                    </Border>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
-                    </Border>
-                </Grid>
+                    </Panel>
+                </Border>
+
+                <GridSplitter Grid.Column="1" Background="#2A2A2A" ResizeDirection="Columns"/>
+
+                <!-- 전사 미리보기 & 시스템 로그 탭 -->
+                <Border Grid.Column="2" Background="#141414" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="8" Padding="8">
+                    <TabControl Classes="compact" SelectedIndex="{Binding SelectedTabIndex}">
+                        <TabItem Header="전사 결과 미리보기">
+                            <Grid RowDefinitions="Auto, *" Margin="0,6,0,0">
+                                <Grid Grid.Row="0" ColumnDefinitions="*, Auto, Auto">
+                                    <TextBox Classes="toolbar"
+                                             Text="{Binding TranscriptSearchQuery}"
+                                             Watermark="세그먼트 검색..."
+                                             FontSize="11" Background="#242424" BorderThickness="0" Padding="8,0"/>
+                                    <Button Grid.Column="1" Classes="toolbar" Content="TXT 복사" Command="{Binding CopyJobTranscriptTextCommand}" FontSize="10" Padding="8,0" Margin="6,0,0,0"/>
+                                    <Button Grid.Column="2" Classes="toolbar" Content="SRT 복사" Command="{Binding CopyJobTranscriptSrtCommand}" FontSize="10" Padding="8,0" Margin="4,0,0,0"/>
+                                </Grid>
+                                <Panel Grid.Row="1" Margin="0,6,0,0">
+                                    <TextBlock Text="선택한 작업의 전사 세그먼트가 여기에 표시됩니다."
+                                               IsVisible="{Binding !HasFilteredSegments}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Opacity="0.45" FontSize="11" TextAlignment="Center"/>
+                                    <ListBox Classes="compact"
+                                             ItemsSource="{Binding FilteredSegments}"
+                                             Background="Transparent" BorderThickness="0"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                             ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:TranscriptSegmentViewModel">
+                                                <StackPanel Margin="0,2">
+                                                    <TextBlock Text="{Binding TimestampText}" FontSize="10" Foreground="{StaticResource SystemAccentBrush}" FontFamily="Consolas, monospace"/>
+                                                    <TextBlock Text="{Binding Text}" FontSize="11" TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                </Panel>
+                            </Grid>
+                        </TabItem>
+
+                        <TabItem Header="시스템 로그">
+                            <Grid RowDefinitions="Auto, *" Margin="0,6,0,0">
+                                <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+                                    <Button Classes="toolbar" Content="선택 복사" Command="{Binding CopySelectedLogCommand}" FontSize="10" Padding="8,0"/>
+                                    <Button Classes="toolbar" Content="전체 복사" Command="{Binding CopyLogsCommand}" FontSize="10" Padding="8,0"/>
+                                    <Button Classes="toolbar" Content="비우기" Command="{Binding ClearLogsCommand}" FontSize="10" Padding="8,0"/>
+                                </StackPanel>
+                                <ListBox x:Name="LogsListBox" Classes="compact" Grid.Row="1" Margin="0,6,0,0"
+                                         ItemsSource="{Binding Logs}"
+                                         SelectedItem="{Binding SelectedLog}"
+                                         Background="#101010" BorderThickness="0"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate x:DataType="x:String">
+                                            <TextBlock Text="{Binding}" FontSize="10" Foreground="#00FFD2" FontFamily="Consolas, monospace" TextWrapping="Wrap"/>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Grid>
+                        </TabItem>
+                    </TabControl>
+                </Border>
             </Grid>
 
-            <Grid Grid.Row="2" ColumnDefinitions="*, Auto" Margin="0,20,0,0">
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Status}" FontSize="12" Opacity="0.8" FontWeight="Bold"/>
-                    <Grid ColumnDefinitions="*, Auto" Margin="0,5,0,2">
-                        <TextBlock Text="{Binding CurrentJobProgressText}" FontSize="10" Opacity="0.7" Foreground="#00FFD2"/>
-                        <TextBlock Grid.Column="1" Text="{Binding EstimatedTimeRemaining}" FontSize="10" Opacity="0.7" Foreground="#FFAA00"/>
+            <!-- 4. 하단 상태바 & 실행 제어 -->
+            <Grid Grid.Row="4" ColumnDefinitions="*, Auto" Margin="0,10,0,0">
+                <StackPanel VerticalAlignment="Center" Spacing="3">
+                    <TextBlock Text="{Binding Status}" FontSize="12" Opacity="0.88" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                    <Grid ColumnDefinitions="*, Auto">
+                        <TextBlock Text="{Binding CurrentJobProgressText}" FontSize="10" Opacity="0.75" Foreground="#00FFD2"
+                                   TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
+                        <TextBlock Grid.Column="1" Text="{Binding EstimatedTimeRemaining}" FontSize="10" Opacity="0.75" Foreground="#FFAA00"/>
                     </Grid>
                     <ProgressBar Height="4" Value="{Binding TotalProgress}" Minimum="0" Maximum="100"
-                                 Foreground="{StaticResource SystemAccentBrush}" Margin="0,2,0,2"/>
-                    <TextBlock Text="{Binding TotalProgressText}" FontSize="10" Opacity="0.7" HorizontalAlignment="Right"/>
+                                 Foreground="{StaticResource SystemAccentBrush}" Background="#333333"/>
+                    <TextBlock Text="{Binding TotalProgressText}" FontSize="10" Opacity="0.7" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Button Command="{Binding CancelCurrentJobCommand}"
+                            IsVisible="{Binding IsRunningJob}"
+                            Content="현재 작업 취소" Padding="14,10" Background="#8B1E1E" Foreground="White" FontWeight="SemiBold"/>
                     <Button Command="{Binding StopTranscriptionCommand}"
                             IsVisible="{Binding IsProcessing}"
-                            Content="일시정지 (현재 작업 후 대기)" Padding="20,12" Background="#FF4B4B" Foreground="White" FontWeight="Bold"/>
+                            Content="일시정지"
+                            ToolTip.Tip="현재 실행 중인 작업을 완료한 뒤 다음 작업 앞에서 대기합니다."
+                            Padding="16,10" Background="#FF4B4B" Foreground="White" FontWeight="Bold"/>
                     <Button Command="{Binding StartTranscriptionCommand}"
                             IsEnabled="{Binding !IsProcessing}"
-                            Content="작업 시작/재개" Padding="30,12"
+                            Content="작업 시작/재개" Padding="22,10"
                             Background="{StaticResource SystemAccentBrush}" Foreground="Black" FontWeight="Bold"/>
                 </StackPanel>
             </Grid>
         </Grid>
+
+        <!-- 드래그 앤 드롭 오버레이 -->
+        <Border x:Name="DragOverlay"
+                IsVisible="False"
+                IsHitTestVisible="False"
+                Background="#AA0F1716"
+                BorderBrush="{StaticResource SystemAccentBrush}"
+                BorderThickness="2"
+                CornerRadius="12"
+                Margin="16">
+            <TextBlock Text="여기에 영상·음성 파일 또는 폴더를 놓아 대기열에 추가하세요"
+                       FontSize="16" FontWeight="Bold"
+                       Foreground="{StaticResource SystemAccentBrush}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
     </Panel>
 </Window>

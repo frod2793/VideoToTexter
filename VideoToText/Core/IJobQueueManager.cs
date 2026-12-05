@@ -17,6 +17,7 @@ namespace VideoToText.Core
         event Action<TranscriptionJobDTO>? JobAdded;
         event Action<TranscriptionJobDTO>? JobUpdated;
         event Action<TranscriptionJobDTO>? JobRemoved;
+        event Action? JobsReordered;
         event Action<bool>? ProcessingStateChanged;
         event Action<TranscriptionJobDTO, TranscriptionResultDTO>? SegmentDetected;
 
@@ -24,6 +25,9 @@ namespace VideoToText.Core
         void RemoveJob(Guid jobId);
         void ClearJobs();
         void UpdateJob(TranscriptionJobDTO updatedJob);
+        void CancelCurrentJob();
+        bool RetryJob(Guid jobId);
+        bool MoveJob(Guid jobId, int delta);
 
         Task StartBackgroundWorkerAsync(CancellationToken cancellationToken = default);
         void PauseProcessing();

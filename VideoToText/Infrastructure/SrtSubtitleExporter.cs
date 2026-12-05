@@ -13,6 +13,8 @@ namespace VideoToText.Infrastructure
     /// </summary>
     public class SrtSubtitleExporter : ISubtitleExportService
     {
+        public string FileExtension => ".srt";
+
         public async Task ExportAsync(IEnumerable<TranscriptionResultDTO> results, string outputPath)
         {
             var sb = new StringBuilder();
@@ -49,9 +51,10 @@ namespace VideoToText.Infrastructure
         /// </summary>
         private string FormatTime(TimeSpan time)
         {
-            // SRT 규격: hh:mm:ss,fff (밀리초 구분자가 쉼표임에 주의)
+            // SRT 규격: hh:mm:ss,fff (24시간 이상에서도 총 시간 유지)
+            int totalHours = (int)time.TotalHours;
             return string.Format("{0:D2}:{1:D2}:{2:D2},{3:D3}",
-                time.Hours,
+                totalHours,
                 time.Minutes,
                 time.Seconds,
                 time.Milliseconds);

@@ -34,7 +34,10 @@ namespace VideoToText.Application
             Action<string>? onStatusUpdate = null,
             Action<TranscriptionResultDTO>? onSegmentDetected = null,
             Action<float>? onProgressChanged = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            ExportConflictPolicy conflictPolicy = ExportConflictPolicy.FailPreserveExisting,
+            bool useMetalGpu = false,
+            Action<IReadOnlyList<string>>? onExportCompleted = null)
         {
             try
             {
@@ -43,7 +46,7 @@ namespace VideoToText.Application
                     throw new FileNotFoundException($"동영상 파일을 찾을 수 없습니다: {videoPath}");
                 }
 
-                // 1. 출력 디렉터리 확인/생성 및 기존 결과 파일 덮어쓰기 방지 사전 검사
+                // 1. 출력 디렉터리 확인/생성 및 충돌 정책에 따른 출력 경로 결정
                 string baseDir = !string.IsNullOrEmpty(outputDirectory) ? outputDirectory! : Path.GetDirectoryName(videoPath)!;
                 if (!Directory.Exists(baseDir))
                 {
@@ -51,19 +54,8 @@ namespace VideoToText.Application
                 }
 
                 string fileNameWithoutExt = Path.GetFileNameWithoutExtension(videoPath);
-                var exportPlans = new List<(ISubtitleExportService Exporter, string OutputPath)>();
-                foreach (var exporter in m_subtitleExporters)
-                {
-                    string extension = exporter.GetType().Name.Contains("Srt") ? ".srt" : ".txt";
-                    string outputPath = Path.Combine(baseDir, fileNameWithoutExt + extension);
-                    exportPlans.Add((exporter, outputPath));
-                }
-
-                var existingFiles = exportPlans.Where(p => File.Exists(p.OutputPath)).Select(p => p.OutputPath).ToList();
-                if (existingFiles.Count > 0)
-                {
-                    throw new IOException($"기존 결과 파일이 이미 존재하여 작업을 중단합니다: {string.Join(", ", existingFiles)}");
-                }
+                var exporters = m_subtitleExporters.ToList();
+                var exportPlans = BuildExportPlans(exporters, baseDir, fileNameWithoutExt, conflictPolicy);
 
                 onStatusUpdate?.Invoke("미디어 정보 분석 중 (FFmpeg)...");
                 IMediaInfo mediaInfo;
@@ -106,7 +98,8 @@ namespace VideoToText.Application
                             throw new InvalidOperationException($"[Part {partIndex}] 오디오 추출 실패: 미디어에서 오디오 스트림을 추출할 수 없습니다.");
                         }
 
-                        onStatusUpdate?.Invoke($"[Part {partIndex}] 음성 인식 중 (GPU 가속 시도)...");
+                        string inferenceLabel = useMetalGpu ? "Metal GPU 가속" : "CPU 추론";
+                        onStatusUpdate?.Invoke($"[Part {partIndex}] 음성 인식 중 ({inferenceLabel})...");
                         await foreach (var result in m_transcriptionService.TranscribeAsync(tempAudioPath, cancellationToken))
                         {
                             result.Start += currentStartTime;
@@ -154,13 +147,36 @@ namespace VideoToText.Application
 
                 var mergedResults = MergeOverlappingSegments(totalResults);
 
-                // 3. 결과 파일 배타적 저장 및 부분 저장 실패 감지
+                // 3. 결과 파일 저장 (충돌 정책 반영) 및 부분 저장 실패 감지
                 var savedFiles = new List<string>();
                 try
                 {
                     foreach (var (exporter, outputPath) in exportPlans)
                     {
-                        await exporter.ExportAsync(mergedResults, outputPath);
+                        if (conflictPolicy == ExportConflictPolicy.Overwrite)
+                        {
+                            string tempExportPath = outputPath + ".tmp." + Guid.NewGuid().ToString("N");
+                            try
+                            {
+                                await exporter.ExportAsync(mergedResults, tempExportPath);
+                                if (File.Exists(outputPath))
+                                {
+                                    File.Delete(outputPath);
+                                }
+                                File.Move(tempExportPath, outputPath);
+                            }
+                            finally
+                            {
+                                if (File.Exists(tempExportPath))
+                                {
+                                    try { File.Delete(tempExportPath); } catch { }
+                                }
+                            }
+                        }
+                        else
+                        {
+                            await exporter.ExportAsync(mergedResults, outputPath);
+                        }
                         savedFiles.Add(outputPath);
                     }
                 }
@@ -173,6 +189,8 @@ namespace VideoToText.Application
                     }
                     throw;
                 }
+
+                onExportCompleted?.Invoke(savedFiles);
 
                 // 4. 저장 완료 뒤에만 100% 통지
                 onProgressChanged?.Invoke(1.0f);
@@ -240,6 +258,43 @@ namespace VideoToText.Application
             }
 
             return merged.OrderBy(s => s.Start).ThenBy(s => s.End).ToList();
+        }
+
+        private static List<(ISubtitleExportService Exporter, string OutputPath)> BuildExportPlans(
+            IReadOnlyList<ISubtitleExportService> exporters,
+            string baseDir,
+            string fileNameWithoutExt,
+            ExportConflictPolicy conflictPolicy)
+        {
+            if (conflictPolicy == ExportConflictPolicy.AutoRename)
+            {
+                for (int suffix = 0; ; suffix++)
+                {
+                    string stem = suffix == 0 ? fileNameWithoutExt : $"{fileNameWithoutExt}_{suffix}";
+                    var candidatePlans = exporters
+                        .Select(e => (e, Path.Combine(baseDir, stem + e.FileExtension)))
+                        .ToList();
+                    if (candidatePlans.All(p => !File.Exists(p.Item2)))
+                    {
+                        return candidatePlans;
+                    }
+                }
+            }
+
+            var plans = exporters
+                .Select(e => (e, Path.Combine(baseDir, fileNameWithoutExt + e.FileExtension)))
+                .ToList();
+
+            if (conflictPolicy == ExportConflictPolicy.FailPreserveExisting)
+            {
+                var existingFiles = plans.Where(p => File.Exists(p.Item2)).Select(p => p.Item2).ToList();
+                if (existingFiles.Count > 0)
+                {
+                    throw new IOException($"기존 결과 파일이 이미 존재하여 작업을 중단합니다: {string.Join(", ", existingFiles)}");
+                }
+            }
+
+            return plans;
         }
 
         private static string NormalizeText(string? text)

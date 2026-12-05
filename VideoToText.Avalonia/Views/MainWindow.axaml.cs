@@ -1,20 +1,90 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using System;
+using System.Collections.Specialized;
 using System.Linq;
 using VideoToText.Avalonia.ViewModels;
-using VideoToText.Core;
 
 namespace VideoToText.Avalonia.Views;
 
 public partial class MainWindow : Window
 {
-    private bool m_closeAfterRecordingStops;
+    private bool m_closeAfterShutdown;
     private bool m_isClosing;
+    private MainWindowViewModel? m_subscribedViewModel;
 
     public MainWindow()
     {
         InitializeComponent();
+        AddHandler(DragDrop.DragOverEvent, OnDragOver);
+        AddHandler(DragDrop.DragLeaveEvent, OnDragLeave);
+        AddHandler(DragDrop.DropEvent, OnDrop);
+        DataContextChanged += OnDataContextChanged;
+    }
+
+    private void OnDataContextChanged(object? sender, EventArgs e)
+    {
+        if (m_subscribedViewModel != null)
+        {
+            m_subscribedViewModel.Logs.CollectionChanged -= OnLogsCollectionChanged;
+            m_subscribedViewModel = null;
+        }
+
+        if (DataContext is MainWindowViewModel vm)
+        {
+            Width = Math.Max(MinWidth, vm.WindowWidth);
+            Height = Math.Max(MinHeight, vm.WindowHeight);
+            vm.Logs.CollectionChanged += OnLogsCollectionChanged;
+            m_subscribedViewModel = vm;
+        }
+    }
+
+    private void OnLogsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.Action == NotifyCollectionChangedAction.Add && LogsListBox?.ItemCount > 0)
+        {
+            LogsListBox.ScrollIntoView(LogsListBox.ItemCount - 1);
+        }
+    }
+
+    private void OnDragOver(object? sender, DragEventArgs e)
+    {
+        if (e.Data.Contains(DataFormats.Files))
+        {
+            e.DragEffects = DragDropEffects.Copy;
+            DragOverlay.IsVisible = true;
+        }
+        else
+        {
+            e.DragEffects = DragDropEffects.None;
+            DragOverlay.IsVisible = false;
+        }
+    }
+
+    private void OnDragLeave(object? sender, DragEventArgs e)
+    {
+        DragOverlay.IsVisible = false;
+    }
+
+    private void OnDrop(object? sender, DragEventArgs e)
+    {
+        DragOverlay.IsVisible = false;
+        if (DataContext is not MainWindowViewModel vm) return;
+        var items = e.Data.GetFiles();
+        if (items == null) return;
+
+        var paths = items
+            .Select(item => item.TryGetLocalPath())
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Cast<string>()
+            .ToArray();
+
+        if (paths.Length > 0)
+        {
+            vm.AddPathsToQueue(paths);
+        }
     }
 
     public async void OnBrowseClick(object sender, RoutedEventArgs e)
@@ -26,23 +96,16 @@ public partial class MainWindow : Window
         {
             Title = "변환할 영상·녹음 파일 선택",
             AllowMultiple = true,
-            FileTypeFilter = new[] { 
+            FileTypeFilter = new[]
+            {
                 new FilePickerFileType("미디어 파일") { Patterns = MainWindowViewModel.SupportedMediaPatterns.ToArray() }
             }
         });
 
-        if (files.Any())
+        if (files.Any() && DataContext is MainWindowViewModel vm)
         {
-            if (DataContext is MainWindowViewModel vm)
-            {
-                foreach (var file in files)
-                {
-                    var path = file.Path.LocalPath;
-                    vm.AddFileToQueue(path);
-                }
-                
-                vm.Status = $"{files.Count}개의 파일이 대기열에 추가되었습니다.";
-            }
+            var paths = files.Select(f => f.Path.LocalPath);
+            vm.AddPathsToQueue(paths);
         }
     }
 
@@ -57,19 +120,16 @@ public partial class MainWindow : Window
             AllowMultiple = false
         });
 
-        if (folders.Any())
+        if (folders.Any() && DataContext is MainWindowViewModel vm)
         {
-            if (DataContext is MainWindowViewModel vm)
-            {
-                vm.OutputPath = folders[0].Path.LocalPath;
-                vm.Status = "출력 폴더 설정됨: " + vm.OutputPath;
-            }
+            vm.OutputPath = folders[0].Path.LocalPath;
+            vm.Status = "출력 폴더 설정됨: " + vm.OutputPath;
         }
     }
 
     private async void OnWindowClosing(object? sender, WindowClosingEventArgs e)
     {
-        if (m_closeAfterRecordingStops || DataContext is not MainWindowViewModel vm) return;
+        if (m_closeAfterShutdown || DataContext is not MainWindowViewModel vm) return;
         if (m_isClosing)
         {
             e.Cancel = true;
@@ -78,8 +138,10 @@ public partial class MainWindow : Window
 
         e.Cancel = true;
         m_isClosing = true;
-        await vm.StopRecordingForShutdownAsync();
-        m_closeAfterRecordingStops = true;
+        vm.WindowWidth = Width;
+        vm.WindowHeight = Height;
+        await vm.ShutdownAsync();
+        m_closeAfterShutdown = true;
         Close();
     }
 }

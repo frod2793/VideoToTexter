@@ -87,6 +87,7 @@ namespace VideoToText.Checks
     class TrackingExporter : ISubtitleExportService
     {
         public bool ExportCalled { get; private set; }
+        public string FileExtension => m_inner.FileExtension;
         private readonly ISubtitleExportService m_inner;
 
         public TrackingExporter(ISubtitleExportService inner)
@@ -103,6 +104,8 @@ namespace VideoToText.Checks
 
     class FailingExporter : ISubtitleExportService
     {
+        public string FileExtension => ".txt";
+
         public Task ExportAsync(IEnumerable<TranscriptionResultDTO> results, string outputPath)
         {
             throw new IOException("디스크 I/O 오류 시뮬레이션");
@@ -246,6 +249,14 @@ namespace VideoToText.Checks
             await ExecuteCheck("20. 마이크 녹음 인자 및 파일 충돌 방지", MicrophoneRecorderChecks.RunAsync, () => passCount++, () => failCount++);
             await ExecuteCheck("21. 확정 녹음 파일 대기열 검증", MicrophoneUiChecks.CheckRecordedFileQueueValidation, () => passCount++, () => failCount++);
             await ExecuteCheck("22. macOS 마이크 권한 설명", MicrophonePermissionChecks.RunAsync, () => passCount++, () => failCount++);
+            await ExecuteCheck("23. SrtSubtitleExporter 24시간 이상 타임스탬프 포맷", ImprovementChecks.CheckSrtOver24HoursAsync, () => passCount++, () => failCount++);
+            await ExecuteCheck("24. VTT/JSON Exporter 포맷, 이스케이프 및 확장자", ImprovementChecks.CheckVttAndJsonExportersAsync, () => passCount++, () => failCount++);
+            await ExecuteCheckWithFFmpeg("25. VideoToTextApp 충돌 정책(AutoRename/Overwrite)", () => ImprovementChecks.CheckExportConflictPoliciesAsync(s_ffmpegExecutable!), () => passCount++, () => failCount++, () => skipCount++);
+            await ExecuteCheck("26. JobQueueManager 현재 작업 즉시 취소 후 다음 작업 실행", ImprovementChecks.CheckCancelCurrentJobAsync, () => passCount++, () => failCount++);
+            await ExecuteCheck("27. JobQueueManager RetryJob 및 MoveJob 순서 변경", ImprovementChecks.CheckRetryAndMoveJobAsync, () => passCount++, () => failCount++);
+            await ExecuteCheck("28. WhisperTranscriptionService 언어·번역·스레드 설정", ImprovementChecks.CheckWhisperServiceOptionsAsync, () => passCount++, () => failCount++);
+            await ExecuteCheck("29. UserSettingsService JSON 저장/로드 및 손상 파일 폴백", ImprovementChecks.CheckUserSettingsPersistenceAsync, () => passCount++, () => failCount++);
+            await ExecuteCheck("30. 확장 미디어 포맷 및 대기 작업별 모델 검증", ImprovementChecks.CheckExpandedMediaAndPerJobModelValidationAsync, () => passCount++, () => failCount++);
 
             Console.WriteLine("========================================");
             Console.WriteLine($"검증 결과: 성공 {passCount}건, 실패 {failCount}건, 건너뜀(SKIP) {skipCount}건");

@@ -129,14 +129,16 @@ sequenceDiagram
 
 | 클래스 | 역할 | 의존성 |
 |--------|------|--------|
-| `MainWindowViewModel` | UI 상태 관리, 큐 등록·Start/Pause 커맨드 처리 | `JobQueueManager` |
-| `JobQueueManager` | 등록 스냅샷의 모델/출력으로 한 작업씩 실행, 실패 상태 표시 | `VideoToTextApp` |
-| `VideoToTextApp` | 전체 파이프라인 조율 | `IAudioExtractor`, `ITranscriptionService`, `ISubtitleExportService` |
-| `FFmpegAudioExtractor` | 영상 → WAV 오디오 추출 | `Xabe.FFmpeg` |
-| `WhisperTranscriptionService` | WAV → 텍스트 변환 (STT) | `Whisper.net` |
-| `SrtSubtitleExporter` | 결과 → `.srt` 자막 파일 | 순수 C# |
-| `PlainTextExporter` | 결과 → `.txt` 텍스트 파일 | 순수 C# |
-| `ModelInfo` | 모델 데이터 + UI 바인딩 | `CommunityToolkit.Mvvm` |
+| `MainWindowViewModel` | UI 상태 관리, 드래그 앤 드롭, 미리보기/로그, 큐 제어 | `JobQueueManager`, `ModelStorageService`, `UserSettingsService` |
+| `FfmpegLocator` | 번들/Homebrew/시스템 FFmpeg 경로 탐색 및 설정 | `Xabe.FFmpeg` |
+| `ModelStorageService` | 모델 경로 해석, 다운로드·취소·삭제, 용량 카탈로그 | `HttpClient` |
+| `UserSettingsService` | `LocalApplicationData/VideoTexter/settings.json` 영속화 | `System.Text.Json` |
+| `JobQueueManager` | 등록 스냅샷 기반 순차 실행, 현재 작업 취소·재시도·순서 이동 | `VideoToTextApp` |
+| `VideoToTextApp` | 전체 파이프라인 조율 및 출력 충돌 정책(`Fail`/`AutoRename`/`Overwrite`) | `IAudioExtractor`, `ITranscriptionService`, `ISubtitleExportService` |
+| `FFmpegAudioExtractor` | 영상/음성 → 16kHz 모노 WAV 추출 | `Xabe.FFmpeg` |
+| `WhisperTranscriptionService` | WAV → 다국어/번역/스레드/Metal 옵션 기반 STT | `Whisper.net` |
+| `SrtSubtitleExporter` / `PlainTextExporter` / `VttSubtitleExporter` / `JsonSubtitleExporter` | 결과 → `.srt`, `.txt`, `.vtt`, `.json` 저장 | 순수 C# |
+| `ModelInfo` | 모델 데이터(용량 표시 포함) + UI 바인딩 | `CommunityToolkit.Mvvm` |
 | `TranscriptionResultDTO` | 인식 결과 전송 객체 | 없음 (POCO) |
 
 ---
