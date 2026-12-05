@@ -131,7 +131,7 @@ sequenceDiagram
 |--------|------|--------|
 | `MainWindowViewModel` | UI 상태 관리, 드래그 앤 드롭, 미리보기/로그, 큐 제어 | `JobQueueManager`, `ModelStorageService`, `UserSettingsService` |
 | `FfmpegLocator` | 번들/Homebrew/시스템 FFmpeg 경로 탐색 및 설정 | `Xabe.FFmpeg` |
-| `ModelStorageService` | 모델 경로 해석, 다운로드·취소·삭제, 용량 카탈로그 | `HttpClient` |
+| `ModelStorageService` | 모델 경로 해석, 다운로드·취소·삭제, 양자화/로컬 모델·Silero VAD 관리 | `HttpClient` |
 | `UserSettingsService` | `LocalApplicationData/VideoTexter/settings.json` 영속화 | `System.Text.Json` |
 | `JobQueueManager` | 등록 스냅샷 기반 순차 실행, 현재 작업 취소·재시도·순서 이동 | `VideoToTextApp` |
 | `VideoToTextApp` | 전체 파이프라인 조율 및 출력 충돌 정책(`Fail`/`AutoRename`/`Overwrite`) | `IAudioExtractor`, `ITranscriptionService`, `ISubtitleExportService` |

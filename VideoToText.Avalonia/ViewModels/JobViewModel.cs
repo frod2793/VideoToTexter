@@ -81,7 +81,8 @@ namespace VideoToText.Avalonia.ViewModels
                 if (m_dto.ExportJson) formats.Add("JSON");
                 string formatText = formats.Count > 0 ? string.Join(",", formats) : "SRT,TXT";
                 string langText = m_dto.TranslateToEnglish ? $"{m_dto.Language}→en" : m_dto.Language;
-                return $"{shortModel} · {langText} · {formatText}";
+                string vadText = m_dto.UseVad ? " · VAD" : string.Empty;
+                return $"{shortModel} · {langText} · {formatText}{vadText}";
             }
         }
 

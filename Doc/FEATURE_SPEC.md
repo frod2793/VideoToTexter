@@ -72,6 +72,10 @@
 | `large-v2` | `ggml-large-v2.bin` | ~3.1GB | ★★★★★ | ★☆☆☆☆ |
 | `large-v3` | `ggml-large-v3.bin` | ~3.1GB | ★★★★★ | ★☆☆☆☆ |
 | `large-v3-turbo` | `ggml-large-v3-turbo.bin` | ~1.6GB | ★★★★★ | ★★★☆☆ |
+| `large-v3-turbo-q5_0` | `ggml-large-v3-turbo-q5_0.bin` | ~574MB | ★★★★☆ | ★★★★☆ |
+| `large-v3-turbo-q8_0` | `ggml-large-v3-turbo-q8_0.bin` | ~874MB | ★★★★★ | ★★★☆☆ |
+
+> 로컬 GGML `.bin` 모델 파일 직접 가져오기(`로컬 추가`) 및 **Silero VAD (`ggml-silero-v6.2.0.bin`)** 무음 필터도 지원합니다.
 
 ### 3.4. 음성-텍스트 변환 (STT)
 

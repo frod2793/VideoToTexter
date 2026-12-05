@@ -127,6 +127,27 @@ public partial class MainWindow : Window
         }
     }
 
+    public async void OnImportLocalModelClick(object sender, RoutedEventArgs e)
+    {
+        var topLevel = GetTopLevel(this);
+        if (topLevel == null) return;
+
+        var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "로컬 Whisper GGML 모델(.bin) 선택",
+            AllowMultiple = false,
+            FileTypeFilter = new[]
+            {
+                new FilePickerFileType("Whisper GGML 모델") { Patterns = new[] { "*.bin" } }
+            }
+        });
+
+        if (files.Any() && DataContext is MainWindowViewModel vm)
+        {
+            vm.ImportLocalModel(files[0].Path.LocalPath);
+        }
+    }
+
     private async void OnWindowClosing(object? sender, WindowClosingEventArgs e)
     {
         if (m_closeAfterShutdown || DataContext is not MainWindowViewModel vm) return;

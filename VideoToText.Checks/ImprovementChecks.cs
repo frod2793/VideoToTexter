@@ -372,6 +372,129 @@ internal static class ImprovementChecks
         return Task.CompletedTask;
     }
 
+    internal static Task CheckQuantizedAndCustomModelsAsync()
+    {
+        Assert(ModelStorageService.Catalog.Any(c => c.FileName == "ggml-large-v3-turbo-q5_0.bin"), "q5_0 카탈로그 누락");
+        Assert(ModelStorageService.Catalog.Any(c => c.FileName == "ggml-large-v3-turbo-q8_0.bin"), "q8_0 카탈로그 누락");
+
+        string tempDir = CreateTempDir();
+        try
+        {
+            string primaryDir = Path.Combine(tempDir, "Primary");
+            string sourceDir = Path.Combine(tempDir, "Source");
+            Directory.CreateDirectory(primaryDir);
+            Directory.CreateDirectory(sourceDir);
+
+            // Silero VAD 모델은 커스텀 Whisper 모델 목록에서 제외되어야 함
+            File.WriteAllText(Path.Combine(primaryDir, ModelStorageService.VadModelFileName), "vad_dummy");
+
+            string customSource = Path.Combine(sourceDir, "whisper-large-v3-turbo-ko-q5_0.bin");
+            File.WriteAllBytes(customSource, new byte[2048]);
+            string imported = ModelStorageService.ImportLocalModel(customSource, primaryDir);
+            Assert(imported == "whisper-large-v3-turbo-ko-q5_0.bin", "로컬 모델 가져오기 파일명 불일치");
+            Assert(File.Exists(Path.Combine(primaryDir, imported)), "로컬 모델 복사본 부재");
+
+            var customList = ModelStorageService.DiscoverCustomModels(primaryDir, Path.Combine(tempDir, "Legacy"));
+            Assert(customList.Count == 1 && customList[0].FileName == imported,
+                $"커스텀 모델 탐색 불일치: {customList.Count}");
+            return Task.CompletedTask;
+        }
+        finally
+        {
+            CleanupDir(tempDir);
+        }
+    }
+
+    internal static Task CheckVadWindowMergeAndWavSliceAsync()
+    {
+        var rawWindows = new List<(TimeSpan Start, TimeSpan End)>
+        {
+            (TimeSpan.FromSeconds(1.0), TimeSpan.FromSeconds(2.0)),
+            (TimeSpan.FromSeconds(2.5), TimeSpan.FromSeconds(4.0)), // 0.5s gap <= 1.0s mergeGap => 병합
+            (TimeSpan.FromSeconds(8.0), TimeSpan.FromSeconds(9.5))  // 4.0s gap > 1.0s => 분리 유지
+        };
+
+        var merged = WhisperTranscriptionService.MergeVadWindows(
+            rawWindows,
+            totalDuration: TimeSpan.FromSeconds(10.0),
+            paddingSeconds: 0.2,
+            mergeGapSeconds: 1.0);
+
+        Assert(merged.Count == 2, $"VAD 구간 병합 개수 불일치: {merged.Count}");
+        Assert(Math.Abs(merged[0].Start.TotalSeconds - 0.8) < 0.01 && Math.Abs(merged[0].End.TotalSeconds - 4.2) < 0.01,
+            $"첫 병합 구간 불일치: {merged[0]}");
+        Assert(Math.Abs(merged[1].Start.TotalSeconds - 7.8) < 0.01 && Math.Abs(merged[1].End.TotalSeconds - 9.7) < 0.01,
+            $"두 번째 구간 불일치: {merged[1]}");
+
+        string tempDir = CreateTempDir();
+        try
+        {
+            string wavPath = Path.Combine(tempDir, "one_sec.wav");
+            // 1.0초 16kHz mono 16-bit PCM = 32000 bytes
+            const int oneSecBytes = 32000;
+            using (var fs = new FileStream(wavPath, FileMode.Create, FileAccess.Write))
+            using (var bw = new BinaryWriter(fs))
+            {
+                bw.Write(System.Text.Encoding.ASCII.GetBytes("RIFF"));
+                bw.Write(36 + oneSecBytes);
+                bw.Write(System.Text.Encoding.ASCII.GetBytes("WAVE"));
+                bw.Write(System.Text.Encoding.ASCII.GetBytes("fmt "));
+                bw.Write(16);
+                bw.Write((short)1);
+                bw.Write((short)1);
+                bw.Write(16000);
+                bw.Write(32000);
+                bw.Write((short)2);
+                bw.Write((short)16);
+                bw.Write(System.Text.Encoding.ASCII.GetBytes("data"));
+                bw.Write(oneSecBytes);
+                bw.Write(new byte[oneSecBytes]);
+            }
+
+            byte[] wavBytes = File.ReadAllBytes(wavPath);
+            byte[] sliced = WhisperTranscriptionService.SlicePcm16MonoWav(
+                wavBytes,
+                TimeSpan.FromSeconds(0.25),
+                TimeSpan.FromSeconds(0.75));
+            // 0.5초 = 16000 bytes + 44-byte header
+            Assert(sliced.Length == 44 + 16000, $"슬라이싱된 WAV 길이 불일치: {sliced.Length}");
+            Assert(System.Text.Encoding.ASCII.GetString(sliced, 0, 4) == "RIFF" &&
+                   System.Text.Encoding.ASCII.GetString(sliced, 8, 4) == "WAVE", "슬라이싱 WAV 헤더 손상");
+            return Task.CompletedTask;
+        }
+        finally
+        {
+            CleanupDir(tempDir);
+        }
+    }
+
+    internal static Task CheckVadSettingsAndServiceOptionsAsync()
+    {
+        string tempDir = CreateTempDir();
+        try
+        {
+            string settingsPath = Path.Combine(tempDir, "settings.json");
+            var settings = new UserSettings { UseVad = true };
+            UserSettingsService.Save(settings, settingsPath);
+            UserSettings loaded = UserSettingsService.Load(settingsPath);
+            Assert(loaded.UseVad, "UseVad 설정 영속화 실패");
+
+            using var svc = new WhisperTranscriptionService(
+                "dummy.bin",
+                language: "ko",
+                translateToEnglish: false,
+                threadCount: 2,
+                useVad: true,
+                vadModelPath: "/tmp/ggml-silero-v6.2.0.bin");
+            Assert(svc.UseVad && svc.VadModelPath == "/tmp/ggml-silero-v6.2.0.bin", "WhisperTranscriptionService VAD 옵션 불일치");
+            return Task.CompletedTask;
+        }
+        finally
+        {
+            CleanupDir(tempDir);
+        }
+    }
+
     private static void WriteMinimalWavFile(string path)
     {
         // 16kHz mono 16-bit PCM WAV (0.1초 무음 = 3200 bytes)

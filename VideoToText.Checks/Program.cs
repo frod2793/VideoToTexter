@@ -258,6 +258,9 @@ namespace VideoToText.Checks
             await ExecuteCheck("29. UserSettingsService JSON 저장/로드 및 손상 파일 폴백", ImprovementChecks.CheckUserSettingsPersistenceAsync, () => passCount++, () => failCount++);
             await ExecuteCheck("30. 확장 미디어 포맷 및 대기 작업별 모델 검증", ImprovementChecks.CheckExpandedMediaAndPerJobModelValidationAsync, () => passCount++, () => failCount++);
             await ExecuteCheck("31. Windows DirectShow 장치 파싱 및 녹음 인자 검증", ImprovementChecks.CheckWindowsDshowRecorderAsync, () => passCount++, () => failCount++);
+            await ExecuteCheck("32. 양자화 모델 카탈로그 및 로컬 커스텀 모델 가져오기/탐색", ImprovementChecks.CheckQuantizedAndCustomModelsAsync, () => passCount++, () => failCount++);
+            await ExecuteCheck("33. Silero VAD 구간 병합 및 WAV 슬라이싱 검증", ImprovementChecks.CheckVadWindowMergeAndWavSliceAsync, () => passCount++, () => failCount++);
+            await ExecuteCheck("34. VAD 설정 영속화 및 WhisperTranscriptionService VAD 옵션", ImprovementChecks.CheckVadSettingsAndServiceOptionsAsync, () => passCount++, () => failCount++);
 
             Console.WriteLine("========================================");
             Console.WriteLine($"검증 결과: 성공 {passCount}건, 실패 {failCount}건, 건너뜀(SKIP) {skipCount}건");

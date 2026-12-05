@@ -29,6 +29,8 @@ namespace VideoToText.Core
         public bool TranslateToEnglish { get; set; }
         public int ThreadCount { get; set; } = Math.Clamp(Environment.ProcessorCount / 2, 1, 8);
         public bool UseMetalGpu { get; set; }
+        public bool UseVad { get; set; }
+        public string? VadModelPath { get; set; }
         public ExportConflictPolicy ConflictPolicy { get; set; } = ExportConflictPolicy.FailPreserveExisting;
         public bool ExportSrt { get; set; } = true;
         public bool ExportTxt { get; set; } = true;

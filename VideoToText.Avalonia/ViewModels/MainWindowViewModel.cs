@@ -155,6 +155,10 @@ public partial class MainWindowViewModel : ViewModelBase
     private bool m_useMetalGpu;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowVadDownloadButton))]
+    private bool m_useVad;
+
+    [ObservableProperty]
     private ConflictPolicyOption m_selectedConflictPolicyOption;
 
     [ObservableProperty]
@@ -204,6 +208,8 @@ public partial class MainWindowViewModel : ViewModelBase
 
     public string RecordingButtonText => IsRecording ? "녹음 중지" : "녹음 시작";
     public bool IsMacOS => OperatingSystem.IsMacOS();
+    public bool IsVadModelDownloaded => ResolveModelPath(ModelStorageService.VadModelFileName) != null;
+    public bool ShowVadDownloadButton => UseVad && !IsVadModelDownloaded;
     public bool IsQueueEmpty => Jobs.Count == 0;
     public bool IsRunningJob => Jobs.Any(j => j.IsRunning);
     public bool CanDownloadSelectedModel => !IsDownloading && !(AvailableModels.FirstOrDefault(m => m.FileName == SelectedModel)?.IsDownloaded ?? false);
@@ -268,6 +274,7 @@ public partial class MainWindowViewModel : ViewModelBase
             ? settings.ThreadCount
             : Math.Clamp(Environment.ProcessorCount / 2, 1, Math.Max(1, Environment.ProcessorCount));
         UseMetalGpu = settings.UseMetalGpu;
+        UseVad = settings.UseVad;
         SelectedConflictPolicyOption = ConflictPolicyOptions.FirstOrDefault(c => c.Policy == settings.ConflictPolicy)
             ?? ConflictPolicyOptions[0];
         ExportSrt = settings.ExportSrt;
@@ -291,6 +298,7 @@ public partial class MainWindowViewModel : ViewModelBase
                 TranslateToEnglish = TranslateToEnglish,
                 ThreadCount = ThreadCount,
                 UseMetalGpu = UseMetalGpu,
+                UseVad = UseVad,
                 ConflictPolicy = SelectedConflictPolicyOption.Policy,
                 ExportSrt = ExportSrt,
                 ExportTxt = ExportTxt,
@@ -319,7 +327,10 @@ public partial class MainWindowViewModel : ViewModelBase
         Environment.SetEnvironmentVariable("GGML_METAL", job.UseMetalGpu ? "1" : "0");
 
         var exporters = BuildExportersForJob(job);
-        string cacheKey = $"{modelPath}|{job.Language}|{job.TranslateToEnglish}|{job.ThreadCount}|{job.UseMetalGpu}|{job.ExportSrt}|{job.ExportTxt}|{job.ExportVtt}|{job.ExportJson}";
+        string? vadPath = job.UseVad
+            ? (!string.IsNullOrWhiteSpace(job.VadModelPath) ? job.VadModelPath : ResolveModelPath(ModelStorageService.VadModelFileName))
+            : null;
+        string cacheKey = $"{modelPath}|{job.Language}|{job.TranslateToEnglish}|{job.ThreadCount}|{job.UseMetalGpu}|{job.UseVad}|{vadPath}|{job.ExportSrt}|{job.ExportTxt}|{job.ExportVtt}|{job.ExportJson}";
 
         if (m_cachedSttService == null || m_cachedApp == null || m_lastAppCacheKey != cacheKey)
         {
@@ -328,7 +339,9 @@ public partial class MainWindowViewModel : ViewModelBase
                 modelPath,
                 language: job.Language,
                 translateToEnglish: job.TranslateToEnglish,
-                threadCount: job.ThreadCount);
+                threadCount: job.ThreadCount,
+                useVad: job.UseVad,
+                vadModelPath: vadPath);
             var audioExtractor = new FFmpegAudioExtractor();
             m_cachedApp = new VideoToTextAppCore(audioExtractor, m_cachedSttService, exporters);
             m_lastAppCacheKey = cacheKey;
@@ -369,6 +382,26 @@ public partial class MainWindowViewModel : ViewModelBase
 
     internal void RefreshAvailableModels(string? primaryDir = null, string? legacyDir = null)
     {
+        var catalogFileNames = new HashSet<string>(ModelStorageService.Catalog.Select(c => c.FileName), StringComparer.OrdinalIgnoreCase);
+
+        for (int i = AvailableModels.Count - 1; i >= 0; i--)
+        {
+            if (!catalogFileNames.Contains(AvailableModels[i].FileName))
+            {
+                AvailableModels.RemoveAt(i);
+            }
+        }
+
+        foreach (var custom in ModelStorageService.DiscoverCustomModels(primaryDir, legacyDir))
+        {
+            AvailableModels.Add(new ModelInfo
+            {
+                Name = custom.Name,
+                FileName = custom.FileName,
+                ApproxSizeText = custom.ApproxSizeText
+            });
+        }
+
         foreach (var model in AvailableModels)
         {
             string? fullPath = ResolveModelPath(model.FileName, primaryDir, legacyDir);
@@ -401,6 +434,8 @@ public partial class MainWindowViewModel : ViewModelBase
 
         OnPropertyChanged(nameof(CanDownloadSelectedModel));
         OnPropertyChanged(nameof(CanDeleteSelectedModel));
+        OnPropertyChanged(nameof(IsVadModelDownloaded));
+        OnPropertyChanged(nameof(ShowVadDownloadButton));
     }
 
     // --- 큐 매니저 이벤트 핸들러 (UI 동기화) ---
@@ -634,6 +669,11 @@ public partial class MainWindowViewModel : ViewModelBase
     partial void OnTranslateToEnglishChanged(bool value) => SaveCurrentSettings();
     partial void OnThreadCountChanged(int value) => SaveCurrentSettings();
     partial void OnUseMetalGpuChanged(bool value) => SaveCurrentSettings();
+    partial void OnUseVadChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowVadDownloadButton));
+        SaveCurrentSettings();
+    }
     partial void OnSelectedConflictPolicyOptionChanged(ConflictPolicyOption value) => SaveCurrentSettings();
     partial void OnExportSrtChanged(bool value) => SaveCurrentSettings();
     partial void OnExportTxtChanged(bool value) => SaveCurrentSettings();
@@ -703,6 +743,8 @@ public partial class MainWindowViewModel : ViewModelBase
             TranslateToEnglish = TranslateToEnglish,
             ThreadCount = ThreadCount,
             UseMetalGpu = UseMetalGpu,
+            UseVad = UseVad,
+            VadModelPath = UseVad ? ResolveModelPath(ModelStorageService.VadModelFileName) : null,
             ConflictPolicy = SelectedConflictPolicyOption.Policy,
             ExportSrt = anyExport ? ExportSrt : true,
             ExportTxt = anyExport ? ExportTxt : true,
@@ -974,6 +1016,14 @@ public partial class MainWindowViewModel : ViewModelBase
             return;
         }
 
+        bool needsVad = m_queueManager.Jobs.Any(j =>
+            (j.Status == JobStatus.Pending || j.Status == JobStatus.Scheduled) && j.UseVad);
+        if (needsVad && ResolveModelPath(ModelStorageService.VadModelFileName) == null)
+        {
+            Status = "오류: Silero VAD 모델이 없습니다. [VAD 받기] 버튼을 눌러 다운로드해주세요.";
+            return;
+        }
+
         m_queueManager.ResumeProcessing();
     }
 
@@ -1018,6 +1068,61 @@ public partial class MainWindowViewModel : ViewModelBase
             IsDownloading = false;
             m_downloadCts?.Dispose();
             m_downloadCts = null;
+        }
+    }
+
+    [RelayCommand]
+    private async Task DownloadVadModelAsync()
+    {
+        m_downloadCts?.Cancel();
+        m_downloadCts?.Dispose();
+        m_downloadCts = new CancellationTokenSource();
+        CancellationToken token = m_downloadCts.Token;
+
+        IsDownloading = true;
+        DownloadProgress = 0;
+        Status = "Silero VAD 모델 다운로드 중...";
+
+        try
+        {
+            string destinationPath = Path.Combine(GetPrimaryModelsDirectory(), ModelStorageService.VadModelFileName);
+            var progress = new Progress<double>(p => DownloadProgress = p);
+
+            using var client = new HttpClient();
+            await DownloadModelFileAsync(client, ModelStorageService.VadModelDownloadUrl, destinationPath, progress, token);
+
+            Status = "Silero VAD 모델 다운로드 완료!";
+            OnPropertyChanged(nameof(IsVadModelDownloaded));
+            OnPropertyChanged(nameof(ShowVadDownloadButton));
+        }
+        catch (OperationCanceledException)
+        {
+            Status = "Silero VAD 모델 다운로드가 취소되었습니다.";
+        }
+        catch (Exception ex)
+        {
+            Status = $"VAD 다운로드 실패: {ex.Message}";
+        }
+        finally
+        {
+            IsDownloading = false;
+            m_downloadCts?.Dispose();
+            m_downloadCts = null;
+        }
+    }
+
+    public void ImportLocalModel(string sourceFilePath)
+    {
+        try
+        {
+            string importedFileName = ModelStorageService.ImportLocalModel(sourceFilePath);
+            RefreshAvailableModels();
+            SelectedModel = importedFileName;
+            Status = $"로컬 모델 추가됨: {importedFileName}";
+        }
+        catch (Exception ex)
+        {
+            Status = $"로컬 모델 추가 실패: {ex.Message}";
         }
     }
 
