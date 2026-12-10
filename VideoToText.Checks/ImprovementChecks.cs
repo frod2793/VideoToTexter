@@ -677,8 +677,10 @@ internal static class ImprovementChecks
             string winScript = GitHubUpdateService.BuildWindowsUpdateScript(12345, @"C:\temp\up.zip", @"C:\Apps\VideoTexter");
             Assert(winScript.Contains("PARENT_PID=12345", StringComparison.Ordinal) &&
                    winScript.Contains("Expand-Archive", StringComparison.Ordinal) &&
-                   winScript.Contains("robocopy", StringComparison.Ordinal),
-                "Windows 업데이터 스크립트 필수 명령 누락");
+                   winScript.Contains("robocopy", StringComparison.Ordinal) &&
+                   winScript.Contains("/XF unins*.exe unins*.dat Uninstall.exe", StringComparison.Ordinal) &&
+                   winScript.Contains("/XD Models", StringComparison.Ordinal),
+                "Windows 업데이터 스크립트 필수 명령 또는 언인스톨러/모델 보존 옵션 누락");
 
             string settingsPath = Path.Combine(tempDir, "settings.json");
             UserSettingsService.Save(new UserSettings { AutoCheckUpdates = false }, settingsPath);
@@ -731,6 +733,39 @@ internal static class ImprovementChecks
         string buildMacos = File.ReadAllText(Path.Combine(repoRoot, "build_macos.sh"));
         Assert(buildMacos.Contains("CFBundleIconFile", StringComparison.Ordinal) && buildMacos.Contains("AppIcon.icns", StringComparison.Ordinal),
             "build_macos.sh AppIcon.icns 번들링 설정 누락");
+
+        return Task.CompletedTask;
+    }
+
+    internal static Task CheckPackagingAndReleaseWorkflowAsync()
+    {
+        string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+
+        string buildMacos = File.ReadAllText(Path.Combine(repoRoot, "build_macos.sh"));
+        Assert((buildMacos.Contains("VideoTexter_Standalone_osx-arm64.dmg", StringComparison.Ordinal) ||
+                buildMacos.Contains("${APP_NAME}_Standalone_osx-arm64.dmg", StringComparison.Ordinal)) &&
+               buildMacos.Contains("hdiutil create", StringComparison.Ordinal) &&
+               buildMacos.Contains("hdiutil verify", StringComparison.Ordinal) &&
+               buildMacos.Contains("/Applications", StringComparison.Ordinal),
+            "build_macos.sh macOS DMG 패키징·검증 설정 누락");
+
+        string issPath = Path.Combine(repoRoot, "installer", "windows", "VideoTexter.iss");
+        Assert(File.Exists(issPath), $"Windows Inno Setup 스크립트 누락: {issPath}");
+        string issText = File.ReadAllText(issPath);
+        Assert(issText.Contains("AppIcon.ico", StringComparison.Ordinal) &&
+               issText.Contains("VideoTexter_Setup_win-x64", StringComparison.Ordinal) &&
+               issText.Contains("PrivilegesRequired=lowest", StringComparison.Ordinal),
+            "VideoTexter.iss 필수 설치 설정 누락");
+
+        string workflowPath = Path.Combine(repoRoot, ".github", "workflows", "release.yml");
+        Assert(File.Exists(workflowPath), $"GitHub Actions 릴리즈 워크플로 누락: {workflowPath}");
+        string workflowText = File.ReadAllText(workflowPath);
+        Assert(workflowText.Contains("build-macos", StringComparison.Ordinal) &&
+               workflowText.Contains("build-windows", StringComparison.Ordinal) &&
+               workflowText.Contains("publish-release", StringComparison.Ordinal) &&
+               workflowText.Contains("VideoTexter_Standalone_osx-arm64.dmg", StringComparison.Ordinal) &&
+               workflowText.Contains("VideoTexter_Setup_win-x64.exe", StringComparison.Ordinal),
+            "release.yml 필수 잡 또는 산출물 설정 누락");
 
         return Task.CompletedTask;
     }

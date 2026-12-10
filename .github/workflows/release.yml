@@ -1,0 +1,269 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Ensure FFmpeg and FFprobe
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            brew install ffmpeg
+          fi
+          ffmpeg -version
+          ffprobe -version
+
+      - name: Build and run checks
+        run: |
+          dotnet build VideoToText/VideoToText.csproj
+          dotnet build VideoToText.Avalonia/VideoToText.Avalonia.csproj
+          dotnet build VideoToText.Checks/VideoToText.Checks.csproj
+          dotnet run --project VideoToText.Checks/VideoToText.Checks.csproj --no-build -- --require-ffmpeg
+
+      - name: Package macOS app, ZIP, and DMG
+        run: |
+          bash ./build_macos.sh
+          test -s "VideoToText.Avalonia/Publish/VideoTexter_Standalone_osx-arm64.zip"
+          test -s "VideoToText.Avalonia/Publish/VideoTexter_Standalone_osx-arm64.dmg"
+
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: |
+            VideoToText.Avalonia/Publish/VideoTexter_Standalone_osx-arm64.zip
+            VideoToText.Avalonia/Publish/VideoTexter_Standalone_osx-arm64.dmg
+          if-no-files-found: error
+
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build and run checks
+        shell: pwsh
+        run: |
+          dotnet build VideoToText/VideoToText.csproj
+          dotnet build VideoToText.Avalonia/VideoToText.Avalonia.csproj
+          dotnet build VideoToText.Checks/VideoToText.Checks.csproj
+          dotnet run --project VideoToText.Checks/VideoToText.Checks.csproj --no-build
+
+      - name: Publish Windows x64, package portable ZIP and Inno Setup installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = (Get-Location).Path
+          $publishDir = Join-Path $root 'VideoToText.Avalonia\Publish\win-x64-publish'
+          $stageParent = Join-Path $root 'VideoToText.Avalonia\Publish\win-x64-stage-root'
+          $stageAppDir = Join-Path $stageParent 'VideoTexter'
+          $outDir = Join-Path $root 'VideoToText.Avalonia\Publish'
+
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $publishDir, $stageParent
+          New-Item -ItemType Directory -Force -Path $publishDir, $stageAppDir, $outDir | Out-Null
+
+          dotnet publish VideoToText.Avalonia/VideoToText.Avalonia.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o $publishDir
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }
+
+          Copy-Item -Recurse -Force "$publishDir\*" $stageAppDir
+
+          $whisperRuntime = Get-ChildItem -Path $publishDir -Directory -Recurse -Filter 'win-x64' |
+            Where-Object { $_.Parent.Name -eq 'runtimes' } |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $whisperRuntime) {
+            $fallback = Join-Path $root 'VideoToText.Avalonia\bin\Release\net8.0\win-x64\runtimes\win-x64'
+            if (Test-Path $fallback) { $whisperRuntime = $fallback }
+          }
+          if (-not $whisperRuntime) { throw "Whisper win-x64 runtime not found" }
+
+          $targetRuntimes = Join-Path $stageAppDir 'runtimes'
+          $targetWin64 = Join-Path $targetRuntimes 'win-x64'
+          New-Item -ItemType Directory -Force -Path $targetRuntimes | Out-Null
+          if (Test-Path $targetWin64) { Remove-Item -Recurse -Force $targetWin64 }
+          Copy-Item -Recurse -Force $whisperRuntime $targetWin64
+          Get-ChildItem -Path $targetRuntimes -Directory | Where-Object { $_.Name -ne 'win-x64' } | Remove-Item -Recurse -Force
+          Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $stageAppDir 'ggml-metal.metal')
+          Get-ChildItem -Path $stageAppDir -Filter '*.pdb' -Recurse | Remove-Item -Force
+
+          $ffmpegZip = Join-Path $env:TEMP 'ffmpeg-release-essentials.zip'
+          $ffmpegUrl = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'
+          $downloaded = $false
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            try {
+              Invoke-WebRequest -Uri $ffmpegUrl -OutFile $ffmpegZip -UseBasicParsing
+              if ((Test-Path $ffmpegZip) -and ((Get-Item $ffmpegZip).Length -gt 10MB)) {
+                $downloaded = $true
+                break
+              }
+            } catch {
+              Write-Warning "FFmpeg download attempt $attempt failed: $_"
+            }
+            Start-Sleep -Seconds 3
+          }
+          if (-not $downloaded) { throw "Failed to download Windows FFmpeg bundle" }
+
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($ffmpegZip)
+          try {
+            foreach ($binName in @('ffmpeg.exe', 'ffprobe.exe')) {
+              $entry = $archive.Entries | Where-Object { $_.FullName -like "*/bin/$binName" } | Select-Object -First 1
+              if (-not $entry) { throw "Missing $binName inside FFmpeg zip" }
+              [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $stageAppDir $binName), $true)
+            }
+          } finally {
+            $archive.Dispose()
+          }
+
+          $required = @(
+            (Join-Path $stageAppDir 'VideoToText.Avalonia.exe'),
+            (Join-Path $stageAppDir 'ffmpeg.exe'),
+            (Join-Path $stageAppDir 'ffprobe.exe'),
+            (Join-Path $stageAppDir 'runtimes\win-x64\whisper.dll')
+          )
+          foreach ($req in $required) {
+            if (-not (Test-Path $req) -or ((Get-Item $req).Length -le 0)) {
+              throw "Missing or empty Windows runtime binary: $req"
+            }
+          }
+
+          $portableZip = Join-Path $outDir 'VideoTexter_Standalone_win-x64.zip'
+          if (Test-Path $portableZip) { Remove-Item -Force $portableZip }
+          [System.IO.Compression.ZipFile]::CreateFromDirectory($stageParent, $portableZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+
+          $verifyZip = [System.IO.Compression.ZipFile]::OpenRead($portableZip)
+          try {
+            $entryNames = $verifyZip.Entries | ForEach-Object { $_.FullName.Replace('\', '/') }
+            foreach ($expectedEntry in @(
+              'VideoTexter/VideoToText.Avalonia.exe',
+              'VideoTexter/ffmpeg.exe',
+              'VideoTexter/ffprobe.exe',
+              'VideoTexter/runtimes/win-x64/whisper.dll'
+            )) {
+              if ($entryNames -notcontains $expectedEntry) {
+                throw "Portable ZIP missing expected entry: $expectedEntry"
+              }
+            }
+          } finally {
+            $verifyZip.Dispose()
+          }
+
+          $isccCmd = Get-Command iscc -ErrorAction SilentlyContinue
+          $isccPath = if ($isccCmd) { $isccCmd.Source } else { Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe' }
+          if (-not (Test-Path $isccPath)) {
+            choco install innosetup -y
+            $isccCmd = Get-Command iscc -ErrorAction SilentlyContinue
+            $isccPath = if ($isccCmd) { $isccCmd.Source } else { Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe' }
+          }
+          if (-not (Test-Path $isccPath)) { throw "Inno Setup compiler (ISCC.exe) not found" }
+
+          [xml]$csprojXml = Get-Content (Join-Path $root 'VideoToText.Avalonia\VideoToText.Avalonia.csproj')
+          $appVersion = ($csprojXml.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1).Trim()
+          if (-not $appVersion) { $appVersion = '1.4.2' }
+
+          & $isccPath "/DMyAppVersion=$appVersion" "/DSourceDir=$stageAppDir" "/DOutputDir=$outDir" (Join-Path $root 'installer\windows\VideoTexter.iss')
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+
+          $setupExe = Join-Path $outDir 'VideoTexter_Setup_win-x64.exe'
+          if (-not (Test-Path $setupExe) -or ((Get-Item $setupExe).Length -le 0)) {
+            throw "Installer EXE was not produced: $setupExe"
+          }
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            VideoToText.Avalonia/Publish/VideoTexter_Standalone_win-x64.zip
+            VideoToText.Avalonia/Publish/VideoTexter_Setup_win-x64.exe
+          if-no-files-found: error
+
+  publish-release:
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify artifacts and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          ls -lh release-assets
+          for asset in \
+            release-assets/VideoTexter_Standalone_osx-arm64.dmg \
+            release-assets/VideoTexter_Standalone_osx-arm64.zip \
+            release-assets/VideoTexter_Setup_win-x64.exe \
+            release-assets/VideoTexter_Standalone_win-x64.zip; do
+            test -s "$asset"
+          done
+
+          SHA_MAC_DMG="$(sha256sum release-assets/VideoTexter_Standalone_osx-arm64.dmg | awk '{print $1}')"
+          SHA_MAC_ZIP="$(sha256sum release-assets/VideoTexter_Standalone_osx-arm64.zip | awk '{print $1}')"
+          SHA_WIN_EXE="$(sha256sum release-assets/VideoTexter_Setup_win-x64.exe | awk '{print $1}')"
+          SHA_WIN_ZIP="$(sha256sum release-assets/VideoTexter_Standalone_win-x64.zip | awk '{print $1}')"
+
+          cat > release-notes.md <<EOF
+          ## 다운로드
+          - **macOS (Apple Silicon)**: \`VideoTexter_Standalone_osx-arm64.dmg\` (권장) 또는 \`VideoTexter_Standalone_osx-arm64.zip\`
+          - **Windows (x64)**: \`VideoTexter_Setup_win-x64.exe\` 설치 파일 (권장) 또는 포터블 \`VideoTexter_Standalone_win-x64.zip\`
+
+          ## 주요 변경사항
+          - **macOS `.dmg` 설치 이미지 패키징 추가**: \`build_macos.sh\`에서 \`VideoTexter.app\` + \`Applications\` 바로가기 심볼릭 링크를 포함한 \`VideoTexter_Standalone_osx-arm64.dmg\` 생성 및 검증
+          - **Windows Inno Setup 설치 프로그램(\`Setup.exe\`) 추가**: 시작 메뉴/바탕화면 바로가기 및 언인스톨러가 포함된 \`VideoTexter_Setup_win-x64.exe\` 제공
+          - **Windows 인앱 업데이터 보완**: \`robocopy\` 교체 시 Inno Setup 언인스톨러(\`unins*.exe\`, \`unins*.dat\`, \`Uninstall.exe\`) 및 레거시 \`Models\` 폴더 보존
+          - **GitHub Actions 크로스 플랫폼 자동 빌드·릴리즈**: 태그(\`v*\`) 푸시 시 \`macos-latest\`와 \`windows-latest\`에서 4종 패키지 자동 빌드·업로드
+
+          ## 검증
+          - macOS 자동검사 40/40 통과 (\`VideoToText.Checks --require-ffmpeg\`), 앱 번들·ZIP·DMG 무결성 검증
+          - Windows x64 빌드·체크 통과, 포터블 ZIP 구조 검증 및 Inno Setup 설치 파일 빌드 검증
+
+          ## SHA-256
+          - \`VideoTexter_Standalone_osx-arm64.dmg\`: \`$SHA_MAC_DMG\`
+          - \`VideoTexter_Standalone_osx-arm64.zip\`: \`$SHA_MAC_ZIP\`
+          - \`VideoTexter_Setup_win-x64.exe\`: \`$SHA_WIN_EXE\`
+          - \`VideoTexter_Standalone_win-x64.zip\`: \`$SHA_WIN_ZIP\`
+
+          ### ⚠️ 안내사항
+          - macOS에서 실행 시 보안/손상 경고가 표시되면 터미널에서 아래 명령을 실행하세요:
+            \`\`\`bash
+            xattr -cr /Applications/VideoTexter.app
+            \`\`\`
+          - macOS Apple Developer 서명/공증 및 Windows Authenticode 서명은 포함되지 않았습니다.
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+            gh release edit "$TAG" --title "VideoTexter $TAG" --notes-file release-notes.md
+          else
+            gh release create "$TAG" release-assets/* --title "VideoTexter $TAG" --notes-file release-notes.md
+          fi

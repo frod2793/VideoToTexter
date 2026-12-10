@@ -452,7 +452,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "Expand-Archive -LiteralP
 if errorlevel 1 exit /b 1
 
 if not exist "%STAGE_DIR%\VideoTexter\%EXE_NAME%" exit /b 1
-robocopy "%STAGE_DIR%\VideoTexter" "%TARGET_DIR%" /MIR /R:3 /W:1 >NUL
+robocopy "%STAGE_DIR%\VideoTexter" "%TARGET_DIR%" /MIR /XF unins*.exe unins*.dat Uninstall.exe /XD Models /R:3 /W:1 >NUL
 if errorlevel 8 exit /b 1
 
 rmdir /S /Q "%STAGE_DIR%"

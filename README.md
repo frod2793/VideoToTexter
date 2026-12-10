@@ -1,6 +1,6 @@
 # VideoTexter (비디오 텍스터)
 
-> **버전**: `v1.4.1` · **플랫폼**: macOS (Apple Silicon `osx-arm64`) · Windows (`win-x64`)
+> **버전**: `v1.4.2` · **플랫폼**: macOS (Apple Silicon `osx-arm64`) · Windows (`win-x64`)
 > OpenAI Whisper (`Whisper.net 1.9.1` / `whisper.cpp 1.8.5`)와 FFmpeg를 내장한 **코지 파스텔 픽셀아트 UI 기반 완전 로컬(오프라인) 영상·음성 텍스트 변환 데스크톱 앱**입니다.
 
 ![VideoTexter 메인 화면](Doc/images/main-screen.png)
@@ -74,7 +74,7 @@
 최신 독립 실행 패키지는 [GitHub Releases](https://github.com/frod2793/VideoToTexter/releases/latest)에서 받을 수 있습니다. (.NET 런타임과 FFmpeg가 포함되어 있어 별도 설치가 필요하지 않습니다.)
 
 ### macOS (Apple Silicon `osx-arm64`)
-1. `VideoTexter_Standalone_osx-arm64.zip` 다운로드 및 압축 해제 후 `VideoTexter.app`을 `/Applications` 폴더로 이동
+1. `VideoTexter_Standalone_osx-arm64.dmg` (권장 — 열어서 `VideoTexter.app`을 `Applications` 폴더로 드래그) 또는 `VideoTexter_Standalone_osx-arm64.zip` (압축 해제 후 `/Applications`로 이동) 다운로드
 2. 실행 시 보안/손상 경고가 표시되면 터미널에서 아래 명령을 실행하세요:
    ```bash
    xattr -cr /Applications/VideoTexter.app
@@ -82,8 +82,8 @@
    > 압축을 푼 폴더에서 바로 실행할 경우 `xattr -cr VideoTexter.app`을 실행하세요.
 
 ### Windows (`win-x64`)
-1. `VideoTexter_Standalone_win-x64.zip` 다운로드 후 압축 해제
-2. 폴더 내 `VideoToText.Avalonia.exe` 실행
+1. `VideoTexter_Setup_win-x64.exe` 설치 파일 (권장 — 시작 메뉴·바탕화면 바로가기 및 제거기 포함) 또는 포터블 `VideoTexter_Standalone_win-x64.zip` 다운로드
+2. 설치 마법사 완료 후 시작 메뉴의 **VideoTexter**를 실행하거나, 포터블 ZIP 압축 해제 폴더 내 `VideoToText.Avalonia.exe` 실행
 
 ---
 
@@ -118,9 +118,11 @@ VideoToTexter/
 │   ├── Services/               # FfmpegLocator, FFmpegMicrophoneRecorder, ModelStorageService, UserSettingsService
 │   ├── ViewModels/             # MainWindowViewModel, JobViewModel
 │   └── Views/                  # MainWindow.axaml, MainWindow.axaml.cs
-├── VideoToText.Checks/         # 자동 검증 콘솔 스위트 (39개 항목)
+├── VideoToText.Checks/         # 자동 검증 콘솔 스위트 (40개 항목)
+├── .github/workflows/release.yml # macOS(.dmg/.zip) · Windows(Setup.exe/.zip) 자동 빌드·릴리즈
+├── installer/windows/VideoTexter.iss # Windows Inno Setup 6 설치 스크립트
 ├── Doc/                        # ARCHITECTURE.md, FEATURE_SPEC.md, PROJECT_STATUS.md, images/
-├── build_macos.sh              # macOS (osx-arm64) 독립 실행 .app / ZIP 빌드 스크립트
+├── build_macos.sh              # macOS (osx-arm64) 독립 실행 .app / ZIP / DMG 빌드 스크립트
 ├── bundle_ffmpeg.py            # macOS 앱 번들용 FFmpeg 동적 라이브러리 재배치 스크립트
 └── build_windows.sh            # Windows (win-x64) 독립 실행 ZIP 크로스 빌드 스크립트
 ```
@@ -138,14 +140,14 @@ VideoToTexter/
 # 데스크톱 앱 실행
 dotnet run --project VideoToText.Avalonia/VideoToText.Avalonia.csproj
 
-# 전체 빌드 및 38개 자동 검증 실행
+# 전체 빌드 및 40개 자동 검증 실행
 dotnet build VideoToText.Checks/VideoToText.Checks.csproj
 dotnet run --project VideoToText.Checks/VideoToText.Checks.csproj --no-build -- --require-ffmpeg
 ```
 
 ### 독립 실행 패키지 빌드 (macOS 환경 기준)
 ```bash
-# macOS (osx-arm64) .app 및 ZIP 생성
+# macOS (osx-arm64) .app, ZIP 및 DMG 생성
 ./build_macos.sh
 
 # Windows (win-x64) ZIP 크로스 빌드 (정적 FFmpeg 자동 다운로드 포함)
