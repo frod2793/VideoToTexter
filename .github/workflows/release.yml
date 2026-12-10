@@ -67,6 +67,8 @@ jobs:
       - name: Build and run checks
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           dotnet build VideoToText/VideoToText.csproj
           dotnet build VideoToText.Avalonia/VideoToText.Avalonia.csproj
           dotnet build VideoToText.Checks/VideoToText.Checks.csproj
@@ -76,6 +78,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           $root = (Get-Location).Path
           $publishDir = Join-Path $root 'VideoToText.Avalonia\Publish\win-x64-publish'
           $stageParent = Join-Path $root 'VideoToText.Avalonia\Publish\win-x64-stage-root'
@@ -238,7 +241,7 @@ jobs:
           - **Windows (x64)**: \`VideoTexter_Setup_win-x64.exe\` 설치 파일 (권장) 또는 포터블 \`VideoTexter_Standalone_win-x64.zip\`
 
           ## 주요 변경사항
-          - **macOS `.dmg` 설치 이미지 패키징 추가**: \`build_macos.sh\`에서 \`VideoTexter.app\` + \`Applications\` 바로가기 심볼릭 링크를 포함한 \`VideoTexter_Standalone_osx-arm64.dmg\` 생성 및 검증
+          - **macOS \`.dmg\` 설치 이미지 패키징 추가**: \`build_macos.sh\`에서 \`VideoTexter.app\` + \`Applications\` 바로가기 심볼릭 링크를 포함한 \`VideoTexter_Standalone_osx-arm64.dmg\` 생성 및 검증
           - **Windows Inno Setup 설치 프로그램(\`Setup.exe\`) 추가**: 시작 메뉴/바탕화면 바로가기 및 언인스톨러가 포함된 \`VideoTexter_Setup_win-x64.exe\` 제공
           - **Windows 인앱 업데이터 보완**: \`robocopy\` 교체 시 Inno Setup 언인스톨러(\`unins*.exe\`, \`unins*.dat\`, \`Uninstall.exe\`) 및 레거시 \`Models\` 폴더 보존
           - **GitHub Actions 크로스 플랫폼 자동 빌드·릴리즈**: 태그(\`v*\`) 푸시 시 \`macos-latest\`와 \`windows-latest\`에서 4종 패키지 자동 빌드·업로드
@@ -261,9 +264,9 @@ jobs:
           - macOS Apple Developer 서명/공증 및 Windows Authenticode 서명은 포함되지 않았습니다.
           EOF
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
-            gh release edit "$TAG" --title "VideoTexter $TAG" --notes-file release-notes.md
+          if gh release view "$TAG" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --repo "${GITHUB_REPOSITORY}" --clobber
+            gh release edit "$TAG" --repo "${GITHUB_REPOSITORY}" --title "VideoTexter $TAG" --notes-file release-notes.md
           else
-            gh release create "$TAG" release-assets/* --title "VideoTexter $TAG" --notes-file release-notes.md
+            gh release create "$TAG" release-assets/* --repo "${GITHUB_REPOSITORY}" --title "VideoTexter $TAG" --notes-file release-notes.md
           fi
