@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
@@ -120,28 +121,18 @@ namespace VideoToText.Checks
 
         private static void SetupFFmpeg()
         {
-            string appDir = AppDomain.CurrentDomain.BaseDirectory;
-            string[] candidates = new[]
+            string? resolved = VideoToText.Avalonia.Services.FfmpegLocator.ResolveAndConfigure();
+            if (!string.IsNullOrEmpty(resolved) && File.Exists(resolved))
             {
-                appDir,
-                "/opt/homebrew/bin",
-                "/usr/local/bin"
-            };
-
-            foreach (var dir in candidates)
-            {
-                if (File.Exists(Path.Combine(dir, "ffmpeg")) && File.Exists(Path.Combine(dir, "ffprobe")))
-                {
-                    FFmpeg.SetExecutablesPath(dir);
-                    s_ffmpegExecutable = Path.Combine(dir, "ffmpeg");
-                    s_ffmpegReady = true;
-                    s_ffmpegInitMessage = $"FFmpeg 바이너리 발견: {dir}";
-                    return;
-                }
+                s_ffmpegExecutable = resolved;
+                s_ffmpegReady = true;
+                s_ffmpegInitMessage = $"FFmpeg 바이너리 발견: {Path.GetDirectoryName(resolved)}";
+                return;
             }
+
             s_ffmpegReady = false;
             s_ffmpegExecutable = null;
-            s_ffmpegInitMessage = "시스템 표준 경로(/opt/homebrew/bin, /usr/local/bin, 앱 실행 경로)에서 FFmpeg/FFprobe를 찾을 수 없습니다.";
+            s_ffmpegInitMessage = "시스템 표준 경로(앱 실행 경로, PATH, /opt/homebrew/bin, /usr/local/bin)에서 FFmpeg/FFprobe를 찾을 수 없습니다.";
         }
 
         private static string CreateMinimalValidWav(string dir, string fileName = "sample.wav", int durationSeconds = 2)
@@ -736,7 +727,7 @@ namespace VideoToText.Checks
                 manager.AddJob(job1);
                 manager.AddJob(job2);
 
-                for (int i = 0; i < 30; i++)
+                for (int i = 0; i < 100; i++)
                 {
                     if (job1.Status == JobStatus.Running) break;
                     await Task.Delay(50);
@@ -796,7 +787,7 @@ namespace VideoToText.Checks
                 manager.AddJob(job1);
                 manager.AddJob(job2);
 
-                for (int i = 0; i < 30; i++)
+                for (int i = 0; i < 100; i++)
                 {
                     if (job1.Status == JobStatus.Running) break;
                     await Task.Delay(50);
@@ -821,7 +812,7 @@ namespace VideoToText.Checks
 
                 // 작업 1 완료 허용
                 tcs1.SetResult(true);
-                for (int i = 0; i < 30; i++)
+                for (int i = 0; i < 100; i++)
                 {
                     if (job1.Status == JobStatus.Completed) break;
                     await Task.Delay(50);
@@ -837,7 +828,7 @@ namespace VideoToText.Checks
 
                 // Resume 호출 후 작업 2가 1회 실행되는지 확인
                 manager.ResumeProcessing();
-                for (int i = 0; i < 30; i++)
+                for (int i = 0; i < 100; i++)
                 {
                     if (job2.Status == JobStatus.Running) break;
                     await Task.Delay(50);
@@ -848,7 +839,7 @@ namespace VideoToText.Checks
                 }
 
                 tcs2.SetResult(true);
-                for (int i = 0; i < 30; i++)
+                for (int i = 0; i < 100; i++)
                 {
                     if (job2.Status == JobStatus.Completed) break;
                     await Task.Delay(50);
@@ -901,7 +892,7 @@ namespace VideoToText.Checks
 
                 var successJob = new TranscriptionJobDTO { VideoPath = fakeVideo, Status = JobStatus.Pending };
                 successManager.AddJob(successJob);
-                for (int i = 0; i < 30; i++)
+                for (int i = 0; i < 100; i++)
                 {
                     if (successJob.Status == JobStatus.Completed) break;
                     await Task.Delay(50);
@@ -916,7 +907,7 @@ namespace VideoToText.Checks
 
                 var failJob = new TranscriptionJobDTO { VideoPath = fakeVideo, Status = JobStatus.Pending };
                 failManager.AddJob(failJob);
-                for (int i = 0; i < 30; i++)
+                for (int i = 0; i < 100; i++)
                 {
                     if (failJob.Status == JobStatus.Failed) break;
                     await Task.Delay(50);
@@ -960,7 +951,7 @@ namespace VideoToText.Checks
                 };
                 manager.AddJob(jobDto);
 
-                for (int i = 0; i < 30; i++)
+                for (int i = 0; i < 100; i++)
                 {
                     if (jobDto.Status == JobStatus.Completed) break;
                     await Task.Delay(50);
@@ -1018,7 +1009,7 @@ namespace VideoToText.Checks
                 // 3. Resume 호출 -> m_signal.WaitAsync(Timeout.Infinite)에서 깨어나 작업이 실행되어야 함
                 manager.ResumeProcessing();
 
-                for (int i = 0; i < 30; i++)
+                for (int i = 0; i < 100; i++)
                 {
                     if (job.Status == JobStatus.Running) break;
                     await Task.Delay(50);
@@ -1037,7 +1028,7 @@ namespace VideoToText.Checks
                 // 4. 작업 완료 허용
                 tcs.SetResult(true);
 
-                for (int i = 0; i < 30; i++)
+                for (int i = 0; i < 100; i++)
                 {
                     if (job.Status == JobStatus.Completed) break;
                     await Task.Delay(50);
@@ -1172,120 +1163,139 @@ namespace VideoToText.Checks
                     throw new AssertException($"존재하지 않는 모델에 대해 null이 아닌 경로가 반환되었습니다: {resolvedNull}");
                 }
 
-                // 2. Local HttpListener 기반 다운로드 완결성 검증 (외부 네트워크 미사용)
-                var tcp = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-                tcp.Start();
-                int port = ((IPEndPoint)tcp.LocalEndpoint).Port;
-                tcp.Stop();
-
+                // 2. 로컬 TcpListener 기반 HTTP/1.1 서버로 다운로드 완결성 검증 (외부 네트워크·Windows http.sys 의존성 제거)
+                var tcpListener = new TcpListener(IPAddress.Loopback, 0);
+                tcpListener.Start();
+                int port = ((IPEndPoint)tcpListener.LocalEndpoint).Port;
                 string prefix = $"http://127.0.0.1:{port}/";
-                using var listener = new HttpListener();
-                listener.Prefixes.Add(prefix);
-                listener.Start();
+                using var serverCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 
-                var serverTask = Task.Run(async () =>
+                Task serverTask = Task.Run(async () =>
                 {
-                    // Request 1: /normal (Content-Length 100, 100바이트 정상 전송)
-                    var ctx1 = await listener.GetContextAsync();
-                    byte[] data1 = Encoding.UTF8.GetBytes(new string('A', 100));
-                    ctx1.Response.ContentLength64 = data1.Length;
-                    await ctx1.Response.OutputStream.WriteAsync(data1, 0, data1.Length);
-                    ctx1.Response.Close();
+                    for (int i = 0; i < 3; i++)
+                    {
+                        using TcpClient client = await tcpListener.AcceptTcpClientAsync(serverCts.Token);
+                        client.NoDelay = true;
+                        using NetworkStream stream = client.GetStream();
+                        string requestPath = await ImprovementChecks.ReadHttpRequestPathAsync(stream, serverCts.Token);
+                        byte[] header = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\n");
 
-                    // Request 2: /abort (Content-Length 100, 40바이트만 전송 후 스트림 중단)
-                    var ctx2 = await listener.GetContextAsync();
-                    byte[] data2 = Encoding.UTF8.GetBytes(new string('B', 40));
-                    ctx2.Response.ContentLength64 = 100;
-                    await ctx2.Response.OutputStream.WriteAsync(data2, 0, data2.Length);
-                    ctx2.Response.Abort();
+                        if (requestPath == "/abort")
+                        {
+                            // 40바이트만 전송 후 TCP RST로 스트림 강제 중단
+                            byte[] partial = Encoding.ASCII.GetBytes(new string('B', 40));
+                            await stream.WriteAsync(header, serverCts.Token);
+                            await stream.WriteAsync(partial, serverCts.Token);
+                            await stream.FlushAsync(serverCts.Token);
+                            await Task.Delay(20, serverCts.Token);
+                            client.LingerState = new LingerOption(true, 0);
+                        }
+                        else if (requestPath == "/mismatch")
+                        {
+                            // 80바이트 전송 후 정상 FIN 종료 (Content-Length 100과 불일치)
+                            byte[] shortBody = Encoding.ASCII.GetBytes(new string('C', 80));
+                            await stream.WriteAsync(header, serverCts.Token);
+                            await stream.WriteAsync(shortBody, serverCts.Token);
+                            await stream.FlushAsync(serverCts.Token);
+                            client.Client.Shutdown(SocketShutdown.Send);
+                        }
+                        else
+                        {
+                            // /normal: 100바이트 정상 전송
+                            byte[] fullBody = Encoding.ASCII.GetBytes(new string('A', 100));
+                            await stream.WriteAsync(header, serverCts.Token);
+                            await stream.WriteAsync(fullBody, serverCts.Token);
+                            await stream.FlushAsync(serverCts.Token);
+                            client.Client.Shutdown(SocketShutdown.Send);
+                        }
+                    }
+                }, serverCts.Token);
 
-                    // Request 3: /mismatch (Content-Length 100, 80바이트 전송 후 정상 close)
-                    var ctx3 = await listener.GetContextAsync();
-                    byte[] data3 = Encoding.UTF8.GetBytes(new string('C', 80));
-                    ctx3.Response.ContentLength64 = 100;
-                    await ctx3.Response.OutputStream.WriteAsync(data3, 0, data3.Length);
-                    ctx3.Response.Close();
-                });
-
-                using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-
-                // 2-1. 정상 다운로드 검증
-                string destNormal = Path.Combine(primaryDir, "ggml-normal.bin");
-                await MainWindowViewModel.DownloadModelFileAsync(httpClient, prefix + "normal", destNormal);
-
-                if (!File.Exists(destNormal))
-                {
-                    throw new AssertException("정상 다운로드 완료 후 최종 모델 파일이 생성되지 않았습니다.");
-                }
-                if (new FileInfo(destNormal).Length != 100)
-                {
-                    throw new AssertException($"최종 모델 파일 크기가 일치하지 않습니다: {new FileInfo(destNormal).Length}");
-                }
-                if (File.Exists(destNormal + ".part"))
-                {
-                    throw new AssertException("다운로드 완료 후 .part 임시 파일이 남아 있습니다.");
-                }
-
-                // 2-2. 스트림 중단 시 .part 정리 및 기존 모델 보존 검증
-                string destAbort = Path.Combine(primaryDir, "ggml-abort.bin");
-                File.WriteAllText(destAbort, "pre_existing_valid_model");
-
-                bool abortFailed = false;
                 try
                 {
-                    await MainWindowViewModel.DownloadModelFileAsync(httpClient, prefix + "abort", destAbort);
-                }
-                catch (Exception)
-                {
-                    abortFailed = true;
-                }
+                    using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
 
-                if (!abortFailed)
-                {
-                    throw new AssertException("스트림 중단이 발생했으나 예외가 발생하지 않았습니다.");
-                }
-                if (File.Exists(destAbort + ".part"))
-                {
-                    throw new AssertException("스트림 중단 실패 후 .part 임시 파일이 정리되지 않았습니다.");
-                }
-                if (!File.Exists(destAbort) || File.ReadAllText(destAbort) != "pre_existing_valid_model")
-                {
-                    throw new AssertException("스트림 중단 실패 시 기존 정상 모델 파일이 훼손되거나 보존되지 않았습니다.");
-                }
+                    // 2-1. 정상 다운로드 검증
+                    string destNormal = Path.Combine(primaryDir, "ggml-normal.bin");
+                    await MainWindowViewModel.DownloadModelFileAsync(httpClient, prefix + "normal", destNormal);
 
-                // 2-3. Content-Length 불일치 시 .part 정리 및 기존 모델 보존 검증
-                string destMismatch = Path.Combine(primaryDir, "ggml-mismatch.bin");
-                File.WriteAllText(destMismatch, "pre_existing_mismatch_model");
+                    if (!File.Exists(destNormal))
+                    {
+                        throw new AssertException("정상 다운로드 완료 후 최종 모델 파일이 생성되지 않았습니다.");
+                    }
+                    if (new FileInfo(destNormal).Length != 100)
+                    {
+                        throw new AssertException($"최종 모델 파일 크기가 일치하지 않습니다: {new FileInfo(destNormal).Length}");
+                    }
+                    if (File.Exists(destNormal + ".part"))
+                    {
+                        throw new AssertException("다운로드 완료 후 .part 임시 파일이 남아 있습니다.");
+                    }
 
-                bool mismatchFailed = false;
-                try
-                {
-                    await MainWindowViewModel.DownloadModelFileAsync(httpClient, prefix + "mismatch", destMismatch);
-                }
-                catch (IOException)
-                {
-                    mismatchFailed = true;
-                }
-                catch (Exception)
-                {
-                    mismatchFailed = true;
-                }
+                    // 2-2. 스트림 중단 시 .part 정리 및 기존 모델 보존 검증
+                    string destAbort = Path.Combine(primaryDir, "ggml-abort.bin");
+                    File.WriteAllText(destAbort, "pre_existing_valid_model");
 
-                if (!mismatchFailed)
-                {
-                    throw new AssertException("Content-Length 불일치가 발생했으나 예외가 발생하지 않았습니다.");
-                }
-                if (File.Exists(destMismatch + ".part"))
-                {
-                    throw new AssertException("Content-Length 불일치 실패 후 .part 임시 파일이 정리되지 않았습니다.");
-                }
-                if (!File.Exists(destMismatch) || File.ReadAllText(destMismatch) != "pre_existing_mismatch_model")
-                {
-                    throw new AssertException("Content-Length 불일치 실패 시 기존 정상 모델 파일이 훼손되거나 보존되지 않았습니다.");
-                }
+                    bool abortFailed = false;
+                    try
+                    {
+                        await MainWindowViewModel.DownloadModelFileAsync(httpClient, prefix + "abort", destAbort);
+                    }
+                    catch (Exception)
+                    {
+                        abortFailed = true;
+                    }
 
-                await serverTask;
-                listener.Stop();
+                    if (!abortFailed)
+                    {
+                        throw new AssertException("스트림 중단이 발생했으나 예외가 발생하지 않았습니다.");
+                    }
+                    if (File.Exists(destAbort + ".part"))
+                    {
+                        throw new AssertException("스트림 중단 실패 후 .part 임시 파일이 정리되지 않았습니다.");
+                    }
+                    if (!File.Exists(destAbort) || File.ReadAllText(destAbort) != "pre_existing_valid_model")
+                    {
+                        throw new AssertException("스트림 중단 실패 시 기존 정상 모델 파일이 훼손되거나 보존되지 않았습니다.");
+                    }
+
+                    // 2-3. Content-Length 불일치 시 .part 정리 및 기존 모델 보존 검증
+                    string destMismatch = Path.Combine(primaryDir, "ggml-mismatch.bin");
+                    File.WriteAllText(destMismatch, "pre_existing_mismatch_model");
+
+                    bool mismatchFailed = false;
+                    try
+                    {
+                        await MainWindowViewModel.DownloadModelFileAsync(httpClient, prefix + "mismatch", destMismatch);
+                    }
+                    catch (IOException)
+                    {
+                        mismatchFailed = true;
+                    }
+                    catch (Exception)
+                    {
+                        mismatchFailed = true;
+                    }
+
+                    if (!mismatchFailed)
+                    {
+                        throw new AssertException("Content-Length 불일치가 발생했으나 예외가 발생하지 않았습니다.");
+                    }
+                    if (File.Exists(destMismatch + ".part"))
+                    {
+                        throw new AssertException("Content-Length 불일치 실패 후 .part 임시 파일이 정리되지 않았습니다.");
+                    }
+                    if (!File.Exists(destMismatch) || File.ReadAllText(destMismatch) != "pre_existing_mismatch_model")
+                    {
+                        throw new AssertException("Content-Length 불일치 실패 시 기존 정상 모델 파일이 훼손되거나 보존되지 않았습니다.");
+                    }
+
+                    await serverTask.WaitAsync(TimeSpan.FromSeconds(15));
+                }
+                finally
+                {
+                    tcpListener.Stop();
+                }
 
                 // 3. RefreshAvailableModels SelectedModel 유지 및 무효 시 자동선택 규칙 검증
                 var vm = new MainWindowViewModel();

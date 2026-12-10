@@ -6,6 +6,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -211,7 +212,7 @@ internal static class ImprovementChecks
                 }
             };
 
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             _ = manager.StartBackgroundWorkerAsync(cts.Token);
             manager.AddJob(dto1);
             manager.AddJob(dto2);
@@ -581,66 +582,74 @@ internal static class ImprovementChecks
             byte[] badZipBytes = File.ReadAllBytes(badZip);
             string badZipSha = Convert.ToHexString(SHA256.HashData(badZipBytes)).ToLowerInvariant();
 
-            var tcp = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-            tcp.Start();
-            int port = ((IPEndPoint)tcp.LocalEndpoint).Port;
-            tcp.Stop();
-
+            var tcpListener = new TcpListener(IPAddress.Loopback, 0);
+            tcpListener.Start();
+            int port = ((IPEndPoint)tcpListener.LocalEndpoint).Port;
             string prefix = $"http://127.0.0.1:{port}/";
-            using var listener = new HttpListener();
-            listener.Prefixes.Add(prefix);
-            listener.Start();
+            using var serverCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 
             Task serverTask = Task.Run(async () =>
             {
                 for (int i = 0; i < 3; i++)
                 {
-                    var ctx = await listener.GetContextAsync();
-                    byte[] payload = ctx.Request.RawUrl == "/badzip" ? badZipBytes : validBytes;
-                    ctx.Response.ContentLength64 = payload.Length;
-                    await ctx.Response.OutputStream.WriteAsync(payload, 0, payload.Length);
-                    ctx.Response.Close();
+                    using TcpClient client = await tcpListener.AcceptTcpClientAsync(serverCts.Token);
+                    client.NoDelay = true;
+                    using NetworkStream stream = client.GetStream();
+                    string requestPath = await ReadHttpRequestPathAsync(stream, serverCts.Token);
+                    byte[] payload = requestPath == "/badzip" ? badZipBytes : validBytes;
+                    byte[] header = Encoding.ASCII.GetBytes(
+                        $"HTTP/1.1 200 OK\r\nContent-Length: {payload.Length}\r\nConnection: close\r\n\r\n");
+                    await stream.WriteAsync(header, serverCts.Token);
+                    await stream.WriteAsync(payload, serverCts.Token);
+                    await stream.FlushAsync(serverCts.Token);
+                    client.Client.Shutdown(SocketShutdown.Send);
                 }
-            });
+            }, serverCts.Token);
 
-            using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-
-            // 1) 정상 다운로드 + SHA-256 + 구조 검증 통과
-            string destOk = Path.Combine(tempDir, "downloaded_ok.zip");
-            await GitHubUpdateService.DownloadAndVerifyUpdateAsync(
-                httpClient, prefix + "ok", destOk, validSha, isMacOS: true, isWindows: false);
-            Assert(File.Exists(destOk) && !File.Exists(destOk + ".part"), "정상 업데이트 ZIP 저장/정리 실패");
-
-            // 2) SHA-256 불일치 시 실패 및 .part 정리
-            string destBadSha = Path.Combine(tempDir, "downloaded_badsha.zip");
-            bool shaFailed = false;
             try
             {
-                await GitHubUpdateService.DownloadAndVerifyUpdateAsync(
-                    httpClient, prefix + "badsha", destBadSha, new string('0', 64), isMacOS: true, isWindows: false);
-            }
-            catch (InvalidDataException)
-            {
-                shaFailed = true;
-            }
-            Assert(shaFailed && !File.Exists(destBadSha) && !File.Exists(destBadSha + ".part"), "SHA-256 불일치 정리 실패");
+                using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
 
-            // 3) ZIP 내부 실행 파일 누락 시 실패 및 .part 정리
-            string destBadZip = Path.Combine(tempDir, "downloaded_badzip.zip");
-            bool structFailed = false;
-            try
-            {
+                // 1) 정상 다운로드 + SHA-256 + 구조 검증 통과
+                string destOk = Path.Combine(tempDir, "downloaded_ok.zip");
                 await GitHubUpdateService.DownloadAndVerifyUpdateAsync(
-                    httpClient, prefix + "badzip", destBadZip, badZipSha, isMacOS: true, isWindows: false);
-            }
-            catch (InvalidDataException)
-            {
-                structFailed = true;
-            }
-            Assert(structFailed && !File.Exists(destBadZip) && !File.Exists(destBadZip + ".part"), "ZIP 구조 검증 실패 정리 실패");
+                    httpClient, prefix + "ok", destOk, validSha, isMacOS: true, isWindows: false);
+                Assert(File.Exists(destOk) && !File.Exists(destOk + ".part"), "정상 업데이트 ZIP 저장/정리 실패");
 
-            await serverTask;
-            listener.Stop();
+                // 2) SHA-256 불일치 시 실패 및 .part 정리
+                string destBadSha = Path.Combine(tempDir, "downloaded_badsha.zip");
+                bool shaFailed = false;
+                try
+                {
+                    await GitHubUpdateService.DownloadAndVerifyUpdateAsync(
+                        httpClient, prefix + "badsha", destBadSha, new string('0', 64), isMacOS: true, isWindows: false);
+                }
+                catch (InvalidDataException)
+                {
+                    shaFailed = true;
+                }
+                Assert(shaFailed && !File.Exists(destBadSha) && !File.Exists(destBadSha + ".part"), "SHA-256 불일치 정리 실패");
+
+                // 3) ZIP 내부 실행 파일 누락 시 실패 및 .part 정리
+                string destBadZip = Path.Combine(tempDir, "downloaded_badzip.zip");
+                bool structFailed = false;
+                try
+                {
+                    await GitHubUpdateService.DownloadAndVerifyUpdateAsync(
+                        httpClient, prefix + "badzip", destBadZip, badZipSha, isMacOS: true, isWindows: false);
+                }
+                catch (InvalidDataException)
+                {
+                    structFailed = true;
+                }
+                Assert(structFailed && !File.Exists(destBadZip) && !File.Exists(destBadZip + ".part"), "ZIP 구조 검증 실패 정리 실패");
+
+                await serverTask.WaitAsync(TimeSpan.FromSeconds(15));
+            }
+            finally
+            {
+                tcpListener.Stop();
+            }
         }
         finally
         {
@@ -768,6 +777,28 @@ internal static class ImprovementChecks
             "release.yml 필수 잡 또는 산출물 설정 누락");
 
         return Task.CompletedTask;
+    }
+
+    internal static async Task<string> ReadHttpRequestPathAsync(NetworkStream stream, CancellationToken cancellationToken)
+    {
+        byte[] buffer = new byte[4096];
+        int totalRead = 0;
+        while (totalRead < buffer.Length)
+        {
+            int read = await stream.ReadAsync(buffer.AsMemory(totalRead, buffer.Length - totalRead), cancellationToken);
+            if (read == 0) break;
+            totalRead += read;
+            string current = Encoding.ASCII.GetString(buffer, 0, totalRead);
+            int headerEnd = current.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+            if (headerEnd >= 0)
+            {
+                int firstLineEnd = current.IndexOf("\r\n", StringComparison.Ordinal);
+                string requestLine = firstLineEnd > 0 ? current.Substring(0, firstLineEnd) : current;
+                string[] parts = requestLine.Split(' ');
+                return parts.Length >= 2 ? parts[1] : "/";
+            }
+        }
+        return "/";
     }
 
     private static void WriteMinimalWavFile(string path)

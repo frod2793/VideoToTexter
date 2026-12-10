@@ -12,6 +12,7 @@ permissions:
 jobs:
   build-macos:
     runs-on: macos-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -54,6 +55,7 @@ jobs:
 
   build-windows:
     runs-on: windows-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository
@@ -64,6 +66,51 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Prepare Windows FFmpeg
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $ffmpegZip = Join-Path $env:RUNNER_TEMP 'ffmpeg-release-essentials.zip'
+          $ffmpegBinDir = Join-Path $env:RUNNER_TEMP 'ffmpeg-bin'
+          $ffmpegUrl = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'
+          New-Item -ItemType Directory -Force -Path $ffmpegBinDir | Out-Null
+
+          $downloaded = $false
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            try {
+              Invoke-WebRequest -Uri $ffmpegUrl -OutFile $ffmpegZip -UseBasicParsing
+              if ((Test-Path $ffmpegZip) -and ((Get-Item $ffmpegZip).Length -gt 10MB)) {
+                $downloaded = $true
+                break
+              }
+            } catch {
+              Write-Warning "FFmpeg download attempt $attempt failed: $_"
+            }
+            Start-Sleep -Seconds 3
+          }
+          if (-not $downloaded) { throw "Failed to download Windows FFmpeg bundle" }
+
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($ffmpegZip)
+          try {
+            foreach ($binName in @('ffmpeg.exe', 'ffprobe.exe')) {
+              $entry = $archive.Entries | Where-Object { $_.FullName -like "*/bin/$binName" } | Select-Object -First 1
+              if (-not $entry) { throw "Missing $binName inside FFmpeg zip" }
+              [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $ffmpegBinDir $binName), $true)
+            }
+          } finally {
+            $archive.Dispose()
+          }
+
+          foreach ($binName in @('ffmpeg.exe', 'ffprobe.exe')) {
+            $binPath = Join-Path $ffmpegBinDir $binName
+            if (-not (Test-Path $binPath) -or ((Get-Item $binPath).Length -le 0)) {
+              throw "Missing or empty Windows FFmpeg binary: $binPath"
+            }
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $ffmpegBinDir
+
       - name: Build and run checks
         shell: pwsh
         run: |
@@ -72,7 +119,7 @@ jobs:
           dotnet build VideoToText/VideoToText.csproj
           dotnet build VideoToText.Avalonia/VideoToText.Avalonia.csproj
           dotnet build VideoToText.Checks/VideoToText.Checks.csproj
-          dotnet run --project VideoToText.Checks/VideoToText.Checks.csproj --no-build
+          dotnet run --project VideoToText.Checks/VideoToText.Checks.csproj --no-build -- --require-ffmpeg
 
       - name: Publish Windows x64, package portable ZIP and Inno Setup installer
         shell: pwsh
@@ -111,33 +158,9 @@ jobs:
           Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $stageAppDir 'ggml-metal.metal')
           Get-ChildItem -Path $stageAppDir -Filter '*.pdb' -Recurse | Remove-Item -Force
 
-          $ffmpegZip = Join-Path $env:TEMP 'ffmpeg-release-essentials.zip'
-          $ffmpegUrl = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'
-          $downloaded = $false
-          for ($attempt = 1; $attempt -le 3; $attempt++) {
-            try {
-              Invoke-WebRequest -Uri $ffmpegUrl -OutFile $ffmpegZip -UseBasicParsing
-              if ((Test-Path $ffmpegZip) -and ((Get-Item $ffmpegZip).Length -gt 10MB)) {
-                $downloaded = $true
-                break
-              }
-            } catch {
-              Write-Warning "FFmpeg download attempt $attempt failed: $_"
-            }
-            Start-Sleep -Seconds 3
-          }
-          if (-not $downloaded) { throw "Failed to download Windows FFmpeg bundle" }
-
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $archive = [System.IO.Compression.ZipFile]::OpenRead($ffmpegZip)
-          try {
-            foreach ($binName in @('ffmpeg.exe', 'ffprobe.exe')) {
-              $entry = $archive.Entries | Where-Object { $_.FullName -like "*/bin/$binName" } | Select-Object -First 1
-              if (-not $entry) { throw "Missing $binName inside FFmpeg zip" }
-              [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $stageAppDir $binName), $true)
-            }
-          } finally {
-            $archive.Dispose()
+          $ffmpegBinDir = Join-Path $env:RUNNER_TEMP 'ffmpeg-bin'
+          foreach ($binName in @('ffmpeg.exe', 'ffprobe.exe')) {
+            Copy-Item -Force (Join-Path $ffmpegBinDir $binName) (Join-Path $stageAppDir $binName)
           }
 
           $required = @(
@@ -206,6 +229,7 @@ jobs:
   publish-release:
     needs: [build-macos, build-windows]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     if: startsWith(github.ref, 'refs/tags/v')
 
     steps:
@@ -248,7 +272,7 @@ jobs:
 
           ## 검증
           - macOS 자동검사 40/40 통과 (\`VideoToText.Checks --require-ffmpeg\`), 앱 번들·ZIP·DMG 무결성 검증
-          - Windows x64 빌드·체크 통과, 포터블 ZIP 구조 검증 및 Inno Setup 설치 파일 빌드 검증
+          - Windows 자동검사 40/40 통과 (\`VideoToText.Checks --require-ffmpeg\`), 포터블 ZIP 구조 검증 및 Inno Setup 설치 파일 빌드 검증
 
           ## SHA-256
           - \`VideoTexter_Standalone_osx-arm64.dmg\`: \`$SHA_MAC_DMG\`
