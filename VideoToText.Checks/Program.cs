@@ -265,6 +265,7 @@ namespace VideoToText.Checks
             await ExecuteCheck("36. GitHub Release JSON 파싱, 플랫폼 에셋 선택 및 SHA-256 추출", ImprovementChecks.CheckReleaseJsonAndShaExtractionAsync, () => passCount++, () => failCount++);
             await ExecuteCheck("37. 업데이트 ZIP 다운로드·SHA-256 무결성 및 ZIP 구조 검증", ImprovementChecks.CheckUpdateDownloadAndVerificationAsync, () => passCount++, () => failCount++);
             await ExecuteCheck("38. 인앱 업데이트 설치 경로 판별, 스크립트 생성 및 자동 확인 설정 영속화", ImprovementChecks.CheckInstallTargetAndScriptsAsync, () => passCount++, () => failCount++);
+            await ExecuteCheck("39. 앱 아이콘 자산(icns/ico/png) 및 macOS·Windows·UI 설정 검증", ImprovementChecks.CheckAppIconAssetsAndBundleConfigAsync, () => passCount++, () => failCount++);
 
             Console.WriteLine("========================================");
             Console.WriteLine($"검증 결과: 성공 {passCount}건, 실패 {failCount}건, 건너뜀(SKIP) {skipCount}건");

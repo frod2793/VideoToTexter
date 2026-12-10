@@ -693,6 +693,48 @@ internal static class ImprovementChecks
         }
     }
 
+    internal static Task CheckAppIconAssetsAndBundleConfigAsync()
+    {
+        string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string assetsDir = Path.Combine(repoRoot, "VideoToText.Avalonia", "Assets");
+
+        string icnsPath = Path.Combine(assetsDir, "AppIcon.icns");
+        string icoPath = Path.Combine(assetsDir, "AppIcon.ico");
+        string pngPath = Path.Combine(assetsDir, "AppIcon.png");
+
+        Assert(File.Exists(icnsPath) && new FileInfo(icnsPath).Length > 0, $"macOS 아이콘 파일 누락: {icnsPath}");
+        Assert(File.Exists(icoPath) && new FileInfo(icoPath).Length > 0, $"Windows 아이콘 파일 누락: {icoPath}");
+        Assert(File.Exists(pngPath) && new FileInfo(pngPath).Length > 0, $"UI 아이콘 파일 누락: {pngPath}");
+
+        byte[] icnsBytes = File.ReadAllBytes(icnsPath);
+        Assert(icnsBytes.Length >= 4 && icnsBytes[0] == 0x69 && icnsBytes[1] == 0x63 && icnsBytes[2] == 0x6E && icnsBytes[3] == 0x73,
+            "AppIcon.icns 파일 헤더(icns) 검증 실패");
+
+        byte[] icoBytes = File.ReadAllBytes(icoPath);
+        Assert(icoBytes.Length >= 4 && icoBytes[0] == 0x00 && icoBytes[1] == 0x00 && icoBytes[2] == 0x01 && icoBytes[3] == 0x00,
+            "AppIcon.ico 파일 헤더(ICO) 검증 실패");
+
+        byte[] pngBytes = File.ReadAllBytes(pngPath);
+        Assert(pngBytes.Length >= 4 && pngBytes[0] == 0x89 && pngBytes[1] == 0x50 && pngBytes[2] == 0x4E && pngBytes[3] == 0x47,
+            "AppIcon.png 파일 헤더(PNG) 검증 실패");
+
+        string csproj = File.ReadAllText(Path.Combine(repoRoot, "VideoToText.Avalonia", "VideoToText.Avalonia.csproj"));
+        Assert(csproj.Contains("<ApplicationIcon>", StringComparison.Ordinal) && csproj.Contains("AppIcon.ico", StringComparison.Ordinal),
+            "VideoToText.Avalonia.csproj ApplicationIcon 설정 누락");
+
+        string axaml = File.ReadAllText(Path.Combine(repoRoot, "VideoToText.Avalonia", "Views", "MainWindow.axaml"));
+        Assert(axaml.Contains("Icon=\"avares://VideoToText.Avalonia/Assets/AppIcon.ico\"", StringComparison.Ordinal),
+            "MainWindow.axaml 창 Icon 속성 누락");
+        Assert(axaml.Contains("avares://VideoToText.Avalonia/Assets/AppIcon.png", StringComparison.Ordinal),
+            "MainWindow.axaml 헤더 AppIcon.png 참조 누락");
+
+        string buildMacos = File.ReadAllText(Path.Combine(repoRoot, "build_macos.sh"));
+        Assert(buildMacos.Contains("CFBundleIconFile", StringComparison.Ordinal) && buildMacos.Contains("AppIcon.icns", StringComparison.Ordinal),
+            "build_macos.sh AppIcon.icns 번들링 설정 누락");
+
+        return Task.CompletedTask;
+    }
+
     private static void WriteMinimalWavFile(string path)
     {
         // 16kHz mono 16-bit PCM WAV (0.1초 무음 = 3200 bytes)

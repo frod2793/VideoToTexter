@@ -70,12 +70,18 @@ else
     <key>CFBundleIdentifier</key><string>com.woodenshield.videotexter</string>
     <key>CFBundleName</key><string>VideoTexter</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.4.0</string>
+    <key>CFBundleShortVersionString</key><string>1.4.1</string>
     <key>LSMinimumSystemVersion</key><string>11.0</string>
     <key>NSMicrophoneUsageDescription</key><string>음성 녹음 파일을 만들고 텍스트로 변환하기 위해 마이크를 사용합니다.</string>
 </dict></plist>
 EOF
 fi
+ICON_SRC="$SCRIPT_DIR/VideoToText.Avalonia/Assets/AppIcon.icns"
+if [ ! -s "$ICON_SRC" ]; then
+    echo "macOS 앱 아이콘을 찾을 수 없습니다: $ICON_SRC" >&2
+    exit 1
+fi
+cp "$ICON_SRC" "$RESOURCES_DIR/AppIcon.icns"
 
 echo "=== [3/7] FFmpeg 번들링 ==="
 python3 "$SCRIPT_DIR/bundle_ffmpeg.py" \
@@ -100,6 +106,7 @@ MAIN_EXECUTABLE="$MACOS_DIR/VideoToText.Avalonia"
 for required in "$MAIN_EXECUTABLE" "$MACOS_DIR/ffmpeg" "$MACOS_DIR/ffprobe"; do
     [ -x "$required" ] || { echo "필수 실행 파일이 없습니다: $required" >&2; exit 1; }
 done
+[ -s "$RESOURCES_DIR/AppIcon.icns" ] || { echo "필수 앱 아이콘이 없습니다: $RESOURCES_DIR/AppIcon.icns" >&2; exit 1; }
 find "$MACOS_DIR/runtimes/macos-arm64" -type f -name '*.dylib' -print -quit | grep -q . || { echo "Whisper macOS arm64 네이티브 라이브러리가 없습니다." >&2; exit 1; }
 while IFS= read -r -d '' binary; do
     otool_output="$(otool -L "$binary")"
@@ -122,6 +129,7 @@ UNPACKED_APP="$UNPACKED_DIR/$APP_NAME.app"
 for required in "$UNPACKED_APP/Contents/MacOS/VideoToText.Avalonia" "$UNPACKED_APP/Contents/MacOS/ffmpeg" "$UNPACKED_APP/Contents/MacOS/ffprobe"; do
     [ -x "$required" ] || { echo "압축 해제본의 필수 실행 파일이 없습니다: $required" >&2; exit 1; }
 done
+[ -s "$UNPACKED_APP/Contents/Resources/AppIcon.icns" ] || { echo "압축 해제본의 앱 아이콘이 없습니다." >&2; exit 1; }
 codesign --verify --deep --strict --verbose=2 "$UNPACKED_APP"
 
 echo "=== [7/7] 검증된 산출물 승격 ==="
@@ -144,6 +152,7 @@ if ! mv "$WORK_APP" "$FINAL_APP" || ! mv "$WORK_ZIP" "$FINAL_ZIP"; then
     echo "산출물 승격에 실패하여 이전 산출물을 복구했습니다." >&2
     exit 1
 fi
+touch "$FINAL_APP"
 trap - EXIT
 rm -rf "$WORK_DIR"
 echo "빌드 완료: $FINAL_ZIP"

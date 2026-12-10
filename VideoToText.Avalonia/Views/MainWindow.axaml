@@ -10,6 +10,7 @@
         x:Class="VideoToText.Avalonia.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="비디오 텍스터 - Pixel Whisper Converter"
+        Icon="avares://VideoToText.Avalonia/Assets/AppIcon.ico"
         Background="{StaticResource PixelBgCanvas}"
         ExtendClientAreaToDecorationsHint="True"
         DragDrop.AllowDrop="True"
@@ -62,22 +63,12 @@
         <Grid RowDefinitions="Auto, Auto, Auto, Auto, *, Auto" Margin="24,40,24,20">
             <!-- 0. 헤더 -->
             <Grid Grid.Row="0" ColumnDefinitions="Auto, *, Auto">
-                <!-- 16-bit 픽셀아트 CRT + 웨이브 아이콘 -->
-                <Border Grid.Column="0" Classes="pixel-well" Width="40" Height="40" Margin="0,0,12,0" VerticalAlignment="Center">
-                    <Canvas Width="32" Height="32" HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <!-- 모니터 외곽 -->
-                        <Rectangle Canvas.Left="2" Canvas.Top="4" Width="28" Height="20" Fill="#4B5073"/>
-                        <Rectangle Canvas.Left="4" Canvas.Top="6" Width="24" Height="16" Fill="#181926"/>
-                        <!-- 오디오 웨이브 픽셀 바 -->
-                        <Rectangle Canvas.Left="7" Canvas.Top="13" Width="3" Height="6" Fill="#89B4FA"/>
-                        <Rectangle Canvas.Left="11" Canvas.Top="9" Width="3" Height="12" Fill="#94E2D5"/>
-                        <Rectangle Canvas.Left="15" Canvas.Top="11" Width="3" Height="8" Fill="#F5C2E7"/>
-                        <Rectangle Canvas.Left="19" Canvas.Top="8" Width="3" Height="13" Fill="#F9E2AF"/>
-                        <Rectangle Canvas.Left="23" Canvas.Top="12" Width="3" Height="7" Fill="#94E2D5"/>
-                        <!-- 스탠드 -->
-                        <Rectangle Canvas.Left="12" Canvas.Top="24" Width="8" Height="3" Fill="#6E74A1"/>
-                        <Rectangle Canvas.Left="8" Canvas.Top="27" Width="16" Height="3" Fill="#4B5073"/>
-                    </Canvas>
+                <!-- 트레이드마크 너구리 픽셀아트 앱 아이콘 -->
+                <Border Grid.Column="0" Classes="pixel-well" Width="44" Height="44" Margin="0,0,12,0" VerticalAlignment="Center" Padding="2">
+                    <Image Source="avares://VideoToText.Avalonia/Assets/AppIcon.png"
+                           Width="36" Height="36"
+                           Stretch="Uniform"
+                           RenderOptions.BitmapInterpolationMode="HighQuality"/>
                 </Border>
 
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
