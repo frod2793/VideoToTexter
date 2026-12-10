@@ -74,11 +74,12 @@
 최신 독립 실행 패키지는 [GitHub Releases](https://github.com/frod2793/VideoToTexter/releases/latest)에서 받을 수 있습니다. (.NET 런타임과 FFmpeg가 포함되어 있어 별도 설치가 필요하지 않습니다.)
 
 ### macOS (Apple Silicon `osx-arm64`)
-1. `VideoTexter_Standalone_osx-arm64.zip` 다운로드 후 압축 해제
-2. ad-hoc 서명 앱이므로 최초 실행 시 Gatekeeper 경고가 나타나면 터미널에서 아래 명령 실행 후 `VideoTexter.app` 실행:
+1. `VideoTexter_Standalone_osx-arm64.zip` 다운로드 및 압축 해제 후 `VideoTexter.app`을 `/Applications` 폴더로 이동
+2. 실행 시 보안/손상 경고가 표시되면 터미널에서 아래 명령을 실행하세요:
    ```bash
-   xattr -dr com.apple.quarantine VideoTexter.app
+   xattr -cr /Applications/VideoTexter.app
    ```
+   > 압축을 푼 폴더에서 바로 실행할 경우 `xattr -cr VideoTexter.app`을 실행하세요.
 
 ### Windows (`win-x64`)
 1. `VideoTexter_Standalone_win-x64.zip` 다운로드 후 압축 해제
